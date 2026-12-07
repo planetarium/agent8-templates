@@ -33,8 +33,9 @@ export function Player() {
 
   useFrame((_, delta) => {
     moveAxis(axis);
-    // a move on screen (anim.playing: attack, hit, death …) holds the player still until it ends
-    if (anim.playing) {
+    // a move on screen (anim.playing: attack, hit, death …) holds the player still until it ends;
+    // a death holds even while its clip is still loading
+    if (anim.playing || anim.action === 'death') {
       axis.x = axis.y = 0;
       input.jumpPressedAt = -Infinity;
     }

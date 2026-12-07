@@ -1,16 +1,16 @@
 // Shared by every R3F template — import it, don't rewrite it.
-import { Suspense, useCallback, useMemo, useRef, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useAnimations, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import assets from '../../assets.json';
-import { newActionState, pickMoveClip, setMoveClips, stepAction } from '../../game/actions';
-import { ACTIONS, retarget, type Acting, type AnimState } from '../../game/anim';
+import { newActionState, pickMoveClip, setMoveClips, stepAction, type ActionState } from '../../game/actions';
+import { ACTIONS, retarget, type Acting, type ActionName, type AnimState } from '../../game/anim';
 import { fitModel } from '../../game/fitModel';
 import { clipGroundOffsets } from '../../game/groundClips';
 import type { AssetMeta } from '../../game/assetMeta';
-import { ACTION_URLS, LazyClips, type ClipMap } from './LazyClips';
+import { ACTION_URLS, EARLY_MOVES, LazyClips, type ClipMap } from './LazyClips';
 import { HeldProp, gunClips, useAssetMetaWhenRead, useBodyFollowsAim, type Hold } from './HeldProp';
 
 // The template's shared mixamo clips (src/assets.json `animations`): any model on the
@@ -91,17 +91,34 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
   }, [url, gltf, shared, height, gun]);
 
   const group = useRef<THREE.Group>(null);
-  useBodyFollowsAim(group, hold, meta); // aiming a gun: the drawn body turns to the aim
+  const acting = useRef(false);
+  const paused = useCallback(() => acting.current, []);
+  useBodyFollowsAim(group, hold, meta, paused); // aiming a gun: the drawn body turns to the aim (not during a move)
   const { actions, names, mixer } = useAnimations(clips, group);
-  const moves = useRef(newActionState());
+  const moves = useRef<ActionState | null>(null);
+  // borrowed moves: attack / hit / death load once the model shows, any other when first asked for
+  const [wanted, setWanted] = useState<ReadonlySet<string>>(() => new Set(EARLY_MOVES));
+  const borrowUrls = useMemo(() => Object.fromEntries(Object.entries(borrow).filter(([n]) => wanted.has(n))), [borrow, wanted]);
+  /** Moves whose clip is final from the start: the model's own, and those it cannot borrow. */
+  const fixed = useMemo(() => ACTIONS.filter((n) => !borrow[n]), [borrow]);
   const onMoves = useCallback(
-    (loaded: ClipMap, done: boolean) => {
-      setMoveClips(moves.current, { ...loaded, ...ownMoves }, done);
+    (loaded: ClipMap, settled: ReadonlySet<string>) => {
+      const s = (moves.current ??= newActionState());
+      setMoveClips(s, { ...loaded, ...ownMoves }, [...fixed, ...settled] as ActionName[]);
       // each move stands on its own lowest point too, measured on an unplayed copy of the model
-      const add = Object.values(moves.current.clips).filter((c) => ground[c.name] === undefined);
+      const add = Object.values(s.clips).filter((c) => ground[c.name] === undefined);
       if (add.length) Object.assign(ground, clipGroundOffsets(clone(gltf.scene), add));
     },
-    [ground, gltf, ownMoves],
+    [ground, gltf, ownMoves, fixed],
+  );
+  // own clips from the start (here, not in an effect: cached borrowed clips report first)
+  if (!moves.current) onMoves({}, new Set());
+  // gone mid-move: nothing is playing any more (a re-mount carries on from `source.resume`)
+  useEffect(
+    () => () => {
+      if (source) source.playing = null;
+    },
+    [source],
   );
   const current = useRef('');
   // lift eases from the old clip's ground offset to the new one's over the cross-fade
@@ -111,11 +128,14 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
     const g = group.current;
     if (!g) return;
     // a move (source.action) over everything else; otherwise the clip for source.state
-    const step = source ? stepAction(moves.current, source, mixer, g, actions[current.current] ?? null, FADE) : 'none';
-    const acting = step === 'start' || step === 'playing';
-    if (step === 'start') ease.current = { from: g.position.y, to: offset(moves.current.action!.getClip().name), t: 0 };
-    if (acting || step === 'ended') current.current = ''; // fade the movement clip back in after
-    const pick = acting ? null : pickClip(names, source?.state ?? 'idle');
+    const ask = source?.action;
+    if (ask && borrow[ask] && !wanted.has(ask)) setWanted(new Set([...wanted, ask])); // first time: load it
+    const step = source ? stepAction(moves.current!, source, mixer, g, actions[current.current] ?? null, FADE) : 'none';
+    acting.current = step === 'start' || step === 'playing';
+    const playing = acting.current;
+    if (step === 'start') ease.current = { from: g.position.y, to: offset(moves.current!.action!.getClip().name), t: 0 };
+    if (playing || step === 'ended') current.current = ''; // fade the movement clip back in after
+    const pick = playing ? null : pickClip(names, source?.state ?? 'idle');
     if (pick && pick !== current.current) {
       actions[pick]?.reset().fadeIn(FADE).play();
       actions[current.current]?.fadeOut(FADE);
@@ -132,8 +152,8 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
   return (
     <group ref={group} scale={unit} position-y={lift}>
       <primitive object={scene} />
-      {hold && <HeldProp rig={scene} {...hold} />}
-      <LazyClips rig={gltf.scene} urls={borrow} onLoad={onMoves} />
+      {hold && <HeldProp rig={scene} {...hold} paused={paused} />}
+      <LazyClips rig={gltf.scene} urls={borrowUrls} pinTravel onLoad={onMoves} />
     </group>
   );
 }

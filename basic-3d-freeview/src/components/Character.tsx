@@ -6,11 +6,11 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import assets from '../assets.json';
 import { PLAYER } from '../config';
 import { newActionState, setMoveClips, stepAction } from '../game/actions';
-import { anim, retarget, type AnimState } from '../game/anim';
+import { ACTIONS, anim, retarget, type ActionName, type AnimState } from '../game/anim';
 import { aimBlend, aimSpine, findSpine, splitClip, splitsBody, stepLegs, weightedAim, type AimArc, type LegState } from '../game/aimRig';
 import type { AssetMeta } from '../game/assetMeta';
 import { findHand, yawOf } from '../game/hold';
-import { ACTION_URLS, LazyClips, animUrl, type ClipMap } from './models/LazyClips';
+import { ACTION_URLS, EARLY_MOVES, LazyClips, animUrl, type ClipMap } from './models/LazyClips';
 import { HeldProp, gunClips, useAssetMetaWhenRead, useBodyFollowsAim, type Hold } from './models/HeldProp';
 
 const MODEL = assets.models['characters/base'].url;
@@ -45,8 +45,8 @@ const CLIP_OF: Record<AnimState, string> = { idle: 'idle', walk: 'walk', run: 'r
 const LATE_FALLBACK: Record<string, ClipName> = { sprint: 'run', swim: 'idle' };
 const LOOP_URLS = Object.fromEntries(['sprint', 'swim'].flatMap((n) => (animUrl(n) ? [[n, animUrl(n)!]] : [])));
 const LOOP_URLS_GUN = Object.fromEntries(Object.entries(LOOP_URLS).filter(([n]) => n !== 'sprint'));
-/** The moves (anim.action) load in the background once the character shows. */
-const MOVE_URLS = ACTION_URLS as Record<string, string>;
+/** Moves with no clip URL in src/assets.json: asking for one is dropped at once. */
+const NO_URL = ACTIONS.filter((n) => !ACTION_URLS[n]);
 const FADE = 0.15;
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
@@ -93,22 +93,30 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   }, [gltf, sources, aiming]);
 
   const group = useRef<THREE.Group>(null);
-  // aiming a gun without a split body: the whole drawn body turns to the aim
-  useBodyFollowsAim(group, split ? undefined : hold, meta);
-  const { actions, mixer } = useAnimations(clips, group);  const current = useRef<string | null>(null);
+  const acting = useRef(false);  const paused = useCallback(() => acting.current, []);
+  // aiming a gun without a split body: the whole drawn body turns to the aim (not during a move)
+  useBodyFollowsAim(group, split ? undefined : hold, meta, paused);
+  const { actions, mixer } = useAnimations(clips, group);
+  const current = useRef<string | null>(null);
   const jumps = useRef(anim.jumps);
-  // moves (anim.action: attack / hit / death …), loaded after the character shows
-  const moves = useRef(newActionState());
-  const acting = useRef(false);
-  const onMoves = useCallback((c: ClipMap, done: boolean) => setMoveClips(moves.current, c, done), []);
-  // sprint / swim loops, loaded the first time their state is asked for
+  // moves (anim.action: attack / hit / death …): attack / hit / death load once the character
+  // shows, any other the first time it is asked for
+  // (seeded here, not in an effect: cached clips report from the children's effects, which run first)
+  const moves = useRef(newActionState(NO_URL));
+  const [wanted, setWanted] = useState<ReadonlySet<ActionName>>(() => new Set(EARLY_MOVES));
+  const moveUrls = useMemo(() => Object.fromEntries([...wanted].flatMap((n) => (ACTION_URLS[n] ? [[n, ACTION_URLS[n]!]] : []))), [wanted]);
+  const onMoves = useCallback(
+    (c: ClipMap, settled: ReadonlySet<string>) => setMoveClips(moves.current, c, [...settled, ...NO_URL] as ActionName[]),
+    [],
+  );  // sprint / swim loops, loaded the first time their state is asked for
   const late = useRef<ClipMap>({});
   const [loops, setLoops] = useState(false);
   const onLoops = useCallback((c: ClipMap) => void (late.current = c), []);
   /** The playing action of a clip: one of the first four (drei) or a late-loaded loop. */
   const actionOf = (name: string, g: THREE.Object3D) => actions[name] ?? (late.current[name] ? mixer.clipAction(late.current[name], g) : null);
 
-  // gone (or re-mounted with other clips) mid-move: don't leave the player held still
+  // gone (or re-mounted with other clips) mid-move: don't leave the player held still — a re-mount
+  // carries the move on from `anim.resume`, and the player code keeps holding still for a death
   useEffect(
     () => () => {
       anim.playing = null;
@@ -127,6 +135,8 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   useFrame(() => {
     const g = group.current;
     if (!g) return;
+    const ask = anim.action;
+    if (ask && !wanted.has(ask) && ACTION_URLS[ask]) setWanted(new Set([...wanted, ask])); // first time: load it
     const step = stepAction(moves.current, anim, mixer, g, current.current ? actionOf(current.current, g) : null, FADE);
     acting.current = step === 'start' || step === 'playing';
     if (acting.current || step === 'ended') current.current = null; // fade the movement clip back in after
@@ -145,6 +155,8 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
       next.reset().fadeIn(FADE).play();
       prev?.fadeOut(FADE);
     }
+    // a move ended in mid-air: carry on falling from the jump's last frame, not a new take-off
+    if (step === 'ended' && name === 'jump' && anim.state === 'fall' && !tookOff) next.time = next.getClip().duration;
     current.current = name;
   });
 
@@ -210,8 +222,8 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   return (
     <group ref={group}>
       <primitive object={scene} />
-      {hold && <HeldProp rig={scene} {...hold} aimByBody={!!split} />}
-      <LazyClips rig={gltf.scene} urls={MOVE_URLS} onLoad={onMoves} />
+      {hold && <HeldProp rig={scene} {...hold} aimByBody={!!split} paused={paused} />}
+      <LazyClips rig={gltf.scene} urls={moveUrls} pinTravel onLoad={onMoves} />
       {loops && <LazyClips rig={gltf.scene} urls={gun ? LOOP_URLS_GUN : LOOP_URLS} onLoad={onLoops} />}
     </group>
   );

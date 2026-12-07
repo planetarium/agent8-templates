@@ -531,6 +531,8 @@ describe('gunClipSet (which gun clips a held item plays)', () => {
     ['gun', undefined, `${U}revolver.glb`, true, 'pistol'], // no length: the file name decides
     ['gun', undefined, `${U}ak.glb`, true, 'rifle'],
     ['gun', Number.NaN, `${U}handgun.glb`, true, 'pistol'], // a length that is not a number counts as none
+    ['gun', undefined, 'https://example.com/pistols/ak.glb', true, 'rifle'], // only the file name counts, not the folder
+    ['gun', undefined, 'https://example.com/w/Glock%20Pistol.glb?v=2', true, 'pistol'],
     ['gun', 0.2, `${U}x.glb`, false, null], // rifleClips: false
     ['blade', 0.3, `${U}pistol.glb`, true, null], // not a gun
   ] as const)('%s %p %s clips=%p → %p', (kind, len, url, clips, want) => {

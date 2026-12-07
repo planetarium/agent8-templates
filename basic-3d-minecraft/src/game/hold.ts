@@ -203,8 +203,19 @@ const SHORT_GUN = /pistol|revolver|handgun/i;
  */
 export function gunClipSet(kind: GripKind, lengthM: number | undefined, url: string, clips = true): 'rifle' | 'pistol' | null {
   if (!clips || kind !== 'gun') return null;
-  const short = lengthM !== undefined && Number.isFinite(lengthM) ? lengthM <= PISTOL_MAX_M : SHORT_GUN.test(url);
+  const short = lengthM !== undefined && Number.isFinite(lengthM) && lengthM > 0 ? lengthM <= PISTOL_MAX_M : SHORT_GUN.test(fileName(url));
   return short ? 'pistol' : 'rifle';
+}
+
+/** The file name of a URL (decoded, no query / folder): a folder called "pistols/" says nothing about the file. */
+function fileName(url: string) {
+  let path = url.split(/[?#]/)[0];
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // keep the raw string
+  }
+  return path.split('/').pop() ?? '';
 }
 
 /** Turns `dir` about world up so it is at most `max` from `body` horizontally (pitch kept). */

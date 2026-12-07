@@ -6,30 +6,40 @@ import * as THREE from 'three';
 import type { Acting, ActionName } from './anim';
 
 /** Moves that stay on their last frame instead of handing back to the movement clip. */
-const HOLDS: ReadonlySet<ActionName> = new Set(['death']);
+export const HOLDS: ReadonlySet<ActionName> = new Set(['death']);
 
-/** Seconds (mixer time) a move may wait for its clip to load before the request is dropped. */
+/** Seconds (mixer time) a move may wait for its clip to load before the request is dropped (death waits as long as it takes). */
 export const MOVE_WAIT = 1.5;
 
 export type ActionState = {
-  /** Clips by move name, filled when they have loaded (a move asked for before that waits up to MOVE_WAIT). */
+  /** Clips by move name, filled as they load. */
   clips: Partial<Record<ActionName, THREE.AnimationClip>>;
-  /** No more clips are coming (all loaded or failed): a move without a clip is dropped at once. */
-  ready: boolean;
+  /** Moves whose clip is final: loaded, failed, or impossible (no URL, not a mixamorig rig). */
+  settled: ReadonlySet<ActionName>;
   name: ActionName | null;
   action: THREE.AnimationAction | null;
-  /** Mixer time the current request started waiting for its clip, or null. */
-  waitSince: number | null;
+  /** The request waiting for its clip and the mixer time it started waiting. */
+  waitFor: ActionName | null;
+  waitSince: number;
 };
 
-export const newActionState = (): ActionState => ({ clips: {}, ready: false, name: null, action: null, waitSince: null });
+/** A fresh state; `settled`: moves already known to have no clip coming (no URL, can't borrow). */
+export const newActionState = (settled: Iterable<ActionName> = []): ActionState => ({
+  clips: {},
+  settled: new Set(settled),
+  name: null,
+  action: null,
+  waitFor: null,
+  waitSince: 0,
+});
 
 /**
  * Hands move clips to a state. Each name gets its own copy, so two names on one clip (a model whose
  * one 'Punch' clip serves punch and punch2) or a move on the clip a movement state loops never
- * share a mixer action — fading one out would stop the other.
+ * share a mixer action — fading one out would stop the other. `settled`: the moves whose clip is
+ * final (a request for one of them without a clip is dropped at once).
  */
-export function setMoveClips(s: ActionState, clips: Partial<Record<ActionName, THREE.AnimationClip>>, ready: boolean) {
+export function setMoveClips(s: ActionState, clips: Partial<Record<ActionName, THREE.AnimationClip>>, settled: Iterable<ActionName>) {
   const out: ActionState['clips'] = {};
   for (const [n, c] of Object.entries(clips) as [ActionName, THREE.AnimationClip][]) {
     const copy = c.clone();
@@ -37,7 +47,7 @@ export function setMoveClips(s: ActionState, clips: Partial<Record<ActionName, T
     out[n] = copy;
   }
   s.clips = out;
-  s.ready = ready;
+  s.settled = new Set(settled);
 }
 
 /** Words that name a move in a model's own clip names ("Sword_Attack", "HitReact", "Death"). */
@@ -53,29 +63,38 @@ const MOVE_WORDS: Record<ActionName, readonly string[]> = {
   dance: ['dance'],
   death: ['death', 'die', 'dead', 'dying'],
 };
+/** punch2 / kick2 / kick3 take the 2nd / 2nd / 3rd clip that names a punch / kick. */
+const NTH: Partial<Record<ActionName, number>> = { punch2: 1, kick2: 1, kick3: 2 };
 /** A clip with one of these words loops (it is a movement state, not a move). */
-const LOOP_WORDS = new Set(['idle', 'walk', 'walking', 'run', 'running', 'pose', 'tpose']);
+const LOOP_WORDS = ['idle', 'walk', 'run', 'pose', 'tpose'];
+const ENDINGS = ['', 's', 'es', 'ed', 'd', 'ing', 'ning'];
+/** "attacking" / "attacks" / "attacked" count as "attack". */
+const sameWord = (word: string, stem: string) => word.startsWith(stem) && ENDINGS.includes(word.slice(stem.length));
 
-/** "Sword_AttackFast" → ['sword', 'attack', 'fast']: split on _ | - . space and camelCase. */
+/** "Sword_AttackFast" → ['sword', 'attack', 'fast'], "Death01" → ['death', '01']: split on _ | - . space, camelCase and letter / digit. */
 export const clipWords = (name: string) =>
   name
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([a-zA-Z])([0-9])|([0-9])([a-zA-Z])/g, (_, a, b, c, d) => (a ? `${a} ${b}` : `${c} ${d}`))
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
 /**
- * The model's own clip for a move, by whole words of its name: no loop words (idle, walk, run,
- * pose), at least one of the move's words; a name that is only that word ("Death") wins over a
- * longer one ("Death_A_Pose"), else the first in file order. undefined: the model has none.
+ * The model's own clip for a move, by whole words of its name (a word or its -s / -ed / -ing
+ * form): no loop words (idle, walk, run, pose), at least one of the move's words. Names that are
+ * only that word (numbers aside: "Death", "Attack1") come first, then the rest in file order;
+ * punch2 / kick2 / kick3 take the 2nd / 2nd / 3rd. undefined: the model has none.
  */
 export function pickMoveClip(names: readonly string[], move: ActionName): string | undefined {
   const want = MOVE_WORDS[move];
   const fits = names.filter((n) => {
     const w = clipWords(n);
-    return !w.some((x) => LOOP_WORDS.has(x)) && w.some((x) => want.includes(x));
+    return !w.some((x) => LOOP_WORDS.some((l) => sameWord(x, l))) && w.some((x) => want.some((k) => sameWord(x, k)));
   });
-  return fits.find((n) => clipWords(n).length === 1) ?? fits[0];
+  const bare = (n: string) => clipWords(n).filter((x) => !/^\d+$/.test(x)).length === 1;
+  const ordered = [...fits.filter(bare), ...fits.filter((n) => !bare(n))];
+  return ordered[NTH[move] ?? 0];
 }
 
 /**
@@ -90,9 +109,11 @@ export type ActionStep = 'none' | 'start' | 'playing' | 'ended';
  * One frame of a model's moves, before its movement clip is picked. `src.action` is what the game
  * asks for; it is set back to null when a move ends. A held move (death) stays until the game sets
  * null — other names are ignored meanwhile. A move whose clip is not there is dropped (set back to
- * the move still playing, or null) once no more clips are coming or after MOVE_WAIT. `src.playing`
- * is the move actually playing (the player stands still only then). `base` is the movement clip
- * playing now (faded out when a move starts), `root` the object the mixer animates.
+ * the move still playing, or null) once its clip is final, or after MOVE_WAIT of waiting — death
+ * only for a final missing clip. `src.playing` is the move on screen; `src.resume` its name and
+ * time, so a model mounted again mid-move (other clips) carries on from there (death: down at
+ * once). `base` is the movement clip playing now (faded out when a move starts), `root` the object
+ * the mixer animates.
  */
 export function stepAction(
   s: ActionState,
@@ -104,6 +125,10 @@ export function stepAction(
 ): ActionStep {
   const step = advance(s, src, mixer, root, base, fade);
   src.playing = s.name;
+  if (s.name && s.action) src.resume = { name: s.name, time: s.action.time };
+  // nothing on screen: keep the carry-over only while that move is still asked for (a re-mounted
+  // model waiting for its clips)
+  else if (src.resume && src.action !== src.resume.name) src.resume = null;
   return step;
 }
 
@@ -112,13 +137,16 @@ function advance(s: ActionState, src: Acting, mixer: THREE.AnimationMixer, root:
   // death only lets go for null
   if (s.name && HOLDS.has(s.name) && want !== null && want !== s.name) want = src.action = s.name;
   if (want && want !== s.name && !s.clips[want]) {
-    if (s.waitSince === null) s.waitSince = mixer.time;
-    // the clip is not coming (or too late to matter): drop the request
-    if (s.ready || mixer.time - s.waitSince >= MOVE_WAIT) {
-      want = src.action = s.name;
-      s.waitSince = null;
+    if (s.waitFor !== want) {
+      s.waitFor = want;
+      s.waitSince = mixer.time;
     }
-  } else s.waitSince = null;
+    // the clip is not coming (or too late to matter): drop the request — a death waits for its clip
+    if (s.settled.has(want) || (!HOLDS.has(want) && mixer.time - s.waitSince >= MOVE_WAIT)) {
+      want = src.action = s.name;
+      s.waitFor = null;
+    }
+  } else s.waitFor = null;
 
   if (want !== s.name && (want === null || s.clips[want])) {
     const prev = s.action;
@@ -127,6 +155,13 @@ function advance(s: ActionState, src: Acting, mixer: THREE.AnimationMixer, root:
       a.setLoop(THREE.LoopOnce, 1);
       a.clampWhenFinished = true;
       a.reset().fadeIn(fade).play();
+      // the same move carried over from a model mounted before (other clips): go on from there
+      const r = src.resume;
+      if (r && r.name === want && Number.isFinite(r.time)) {
+        const d = a.getClip().duration;
+        a.time = HOLDS.has(want) ? d : Math.min(Math.max(0, r.time), d);
+        a.fadeIn(0);
+      }
       const out = prev ?? base;
       if (out && out !== a) out.fadeOut(fade);
       s.name = want;
@@ -143,9 +178,11 @@ function advance(s: ActionState, src: Acting, mixer: THREE.AnimationMixer, root:
   const a = s.action;
   if (!a || !s.name) return 'none';
   if (HOLDS.has(s.name)) return 'playing';
-  // hand back as the clip ends, cross-fading over its last `fade` seconds
-  if (a.time < a.getClip().duration - fade) return 'playing';
-  a.fadeOut(fade);
+  // hand back as the clip ends, cross-fading over its last `fade` seconds (half of a shorter clip)
+  const d = a.getClip().duration;
+  const f = Math.min(fade, d / 2);
+  if (a.time < d - f) return 'playing';
+  a.fadeOut(f);
   if (src.action === s.name) src.action = null;
   s.name = null;
   s.action = null;
