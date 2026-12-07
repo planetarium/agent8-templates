@@ -5,8 +5,8 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import assets from '../assets.json';
-import { MOVE_WAIT, clipWords, newActionState, pickMoveClip, setMoveClips, stepAction, type ActionState } from './actions';
-import { ACTIONS, pinHipsTravel, type Acting } from './anim';
+import { MOVE_WAIT, clipWords, foldClip, moveSources, newActionState, pickMoveClip, setMoveClips, stepAction, usableClip, type ActionState } from './actions';
+import { ACTIONS, movementKeys, pinHipsTravel, upperClip, type Acting, type ActionName } from './anim';
 
 const FADE = 0.15;
 const DT = 1 / 60;
@@ -391,19 +391,20 @@ describe('pinHipsTravel', () => {
   test('a clip that walks the body away keeps the hips over their spot and the fall intact', () => {
     const { root, hips } = libraryRig();
     // a death: 0.62 m back (local y here is world z) and 0.7 m down (local +z is world down)
+    // the clip starts off the bind spot horizontally too (library clips rarely start at the bind pose)
     const clip = hipsClip([
-      [0, 0, -84],
-      [0, 31, -49],
-      [0, 62, -14],
+      [5, 10, -84],
+      [5, 41, -49],
+      [5, 72, -14],
     ]);
     const heights = [0, 0.35, 0.7]; // how far each key has fallen (m), before pinning
+    const rest = world(root, hips, [0, 0, -84]); // the bind hips spot (hips.position at bind)
     expect(pinHipsTravel(clip, root)).toBe(true);
     const v = clip.tracks[0].values;
-    const start = world(root, hips, [v[0], v[1], v[2]]);
     for (let i = 0; i < 3; i++) {
       const p = world(root, hips, [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]]);
-      expect(Math.hypot(p.x - start.x, p.z - start.z)).toBeLessThan(1e-6); // every key over the spot, the middle one too
-      expect(start.y - p.y).toBeCloseTo(heights[i], 5); // and falls as before
+      expect(Math.hypot(p.x - rest.x, p.z - rest.z)).toBeLessThan(1e-6); // every key over the bind spot, not the clip's first key
+      expect(rest.y - p.y).toBeCloseTo(heights[i], 5); // and falls as before
     }
   });
 
@@ -460,6 +461,11 @@ describe('pickMoveClip', () => {
     expect(pickMoveClip(['Attacker_Idle', 'Hitch'], 'hit')).toBeUndefined(); // 'hitch' is not 'hit'
     expect(pickMoveClip(['Hitting'], 'hit')).toBe('Hitting'); // last letter doubled before -ing
     expect(pickMoveClip(['Running_Punch'], 'punch')).toBeUndefined(); // a running clip is a loop
+    expect(pickMoveClip(['Kick1', 'Kick2', 'Kick3'], 'kick2')).toBe('Kick2');
+    expect(pickMoveClip(['Death_TPose'], 'death')).toBeUndefined(); // a pose, even with no other death
+    expect(pickMoveClip(['Punches'], 'punch')).toBe('Punches'); // -es
+    expect(pickMoveClip(['Enemy_Died'], 'death')).toBe('Enemy_Died'); // die + -d
+    expect(pickMoveClip(['Hitted'], 'hit')).toBe('Hitted'); // last letter doubled before -ed
   });
 });
 
@@ -507,10 +513,72 @@ describe('assets.json', () => {
     }
   });
 
-  test('every anims/ entry is a library clip on the same CDN path as the first four', () => {
-    for (const [key, a] of Object.entries(assets.animations as Record<string, { url: string }>)) {
-      expect(a.url.startsWith(CDN), key).toBe(true);
-      expect(LIBRARY, key).toContain(a.url.slice(CDN.length).replace(/\.glb$/, ''));
-    }
+  // (entries a game adds itself — other folders, its own models' clips — are not checked)
+});
+
+describe('clip sets per gun (MOVEMENT_KEYS / upperClip)', () => {
+  const url = (key: string) => (assets.animations as Record<string, { url: string }>)[key].url;
+  test('a short gun plays pistol idle / run and walks with the rifle walk; a rifle its own three; no gun the plain three', () => {
+    expect(movementKeys('pistol')).toEqual({ idle: 'anims/pistol-idle', walk: 'anims/rifle-walk', run: 'anims/pistol-run' });
+    expect(movementKeys('rifle')).toEqual({ idle: 'anims/rifle-idle', walk: 'anims/rifle-walk', run: 'anims/rifle-run' });
+    expect(movementKeys(null)).toEqual({ idle: 'anims/idle', walk: 'anims/walk', run: 'anims/run' });
+    expect(url(movementKeys('pistol').walk)).toBe(url('anims/rifle-walk')); // not the plain walk that swings the gun hand
+    expect(url(movementKeys('pistol').walk)).not.toBe(url('anims/walk'));
+  });
+  test('a split body: standing → idle arms; walking with a pistol → pistol idle arms; otherwise the legs clip', () => {
+    expect(upperClip('rifle', false, 'walk')).toBe('idle');
+    expect(upperClip('pistol', true, 'walk')).toBe('idle');
+    expect(upperClip('pistol', true, 'run')).toBe('run');
+    expect(upperClip('rifle', true, 'walk')).toBe('walk');
+  });
+});
+
+describe('moveSources (where a model gets each move clip)', () => {
+  const URLS = { attack: 'a.glb', hit: 'h.glb', death: 'd.glb' } as const;
+  test('own clip: used, final at once, not borrowed', () => {
+    const s = moveSources(['Idle', 'Death'], true, URLS);
+    expect(s.own.death).toBe('Death');
+    expect(s.borrow.death).toBeUndefined();
+    expect(s.fixed).toContain('death');
+  });
+  test('a mixamorig rig borrows the template clip for moves it lacks; those are not final yet', () => {
+    const s = moveSources(['Idle'], true, URLS);
+    expect(s.borrow).toEqual(URLS);
+    expect(s.fixed).not.toContain('attack');
+    expect(s.fixed).toContain('kick'); // no URL: nothing to borrow, final at once
+  });
+  test('a rig that is not mixamorig borrows nothing: every move without its own clip is final at once', () => {
+    const s = moveSources(['Idle', 'Run'], false, URLS);
+    expect(s.borrow).toEqual({});
+    expect([...s.fixed].sort()).toEqual([...ACTIONS].sort());
+  });
+  test('the base character (no own clips, mixamorig) borrows every move with a URL', () => {
+    const s = moveSources([], true, {});
+    expect(s.borrow).toEqual({});
+    expect([...s.fixed].sort()).toEqual([...ACTIONS].sort());
+  });
+});
+
+describe('a move clip that failed to load (LazyClips → foldClip / usableClip)', () => {
+  test('a file with no usable tracks gives no clip', () => {
+    expect(usableClip(null)).toBeNull();
+    expect(usableClip(new THREE.AnimationClip('x', 1, []))).toBeNull();
+    const ok = new THREE.AnimationClip('x', 1, [new THREE.QuaternionKeyframeTrack('b.quaternion', [0], [0, 0, 0, 1])]);
+    expect(usableClip(ok)).toBe(ok);
+  });
+  test('a death whose clip failed is final, so asking for it is dropped at once (the player is not held forever)', () => {
+    const { root, mixer, idle } = rig();
+    const got = { clips: {}, settled: new Set<string>() };
+    foldClip(got, 'death', null); // the load failed
+    expect(got.settled.has('death')).toBe(true);
+    const s = newActionState();
+    setMoveClips(s, got.clips, [...got.settled] as ActionName[]);
+    const src: Acting = { action: 'death' };
+    stepAction(s, src, mixer, root, idle, FADE);
+    expect(src.action).toBeNull();
+    const hit = new THREE.AnimationClip('hit', 1, [new THREE.QuaternionKeyframeTrack('b.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]);
+    foldClip(got, 'hit', hit); // a clip that loaded joins the clips and is final too
+    expect(Object.keys(got.clips)).toEqual(['hit']);
+    expect(got.settled.has('hit')).toBe(true);
   });
 });

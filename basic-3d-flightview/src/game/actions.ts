@@ -3,7 +3,7 @@
 // `action` on the object it already drives the model with (`anim` for <Character>, `source` for
 // <AnimatedModel>); this plays the clip once and clears it. Types and names: game/anim.ts.
 import * as THREE from 'three';
-import type { Acting, ActionName } from './anim';
+import { ACTIONS, type Acting, type ActionName } from './anim';
 
 /** Moves that stay on their last frame instead of handing back to the movement clip. */
 export const HOLDS: ReadonlySet<ActionName> = new Set(['death']);
@@ -99,6 +99,41 @@ export function pickMoveClip(names: readonly string[], move: ActionName): string
   const bare = (n: string) => clipWords(n).filter((x) => !/^\d+$/.test(x)).length === 1;
   const ordered = [...fits.filter(bare), ...fits.filter((n) => !bare(n))];
   return ordered[NTH[move] ?? 0];
+}
+
+/**
+ * Where each move's clip comes from for a model: `own` — its own clip, by name (pickMoveClip);
+ * `borrow` — the template's clip URL (`urls`, src/assets.json `anims/<move>`), only on a mixamorig
+ * rig and only for moves without an own clip; `fixed` — moves whose clip is final from the start
+ * (own ones, and those with nothing to borrow: a request for them without a clip is dropped at once).
+ */
+export function moveSources(clipNames: readonly string[], mixamoRig: boolean, urls: Partial<Record<ActionName, string>>) {
+  const own: Partial<Record<ActionName, string>> = {};
+  const borrow: Partial<Record<ActionName, string>> = {};
+  const fixed: ActionName[] = [];
+  for (const n of ACTIONS) {
+    const pick = pickMoveClip(clipNames, n);
+    if (pick) own[n] = pick;
+    else if (mixamoRig && urls[n]) borrow[n] = urls[n];
+    if (!borrow[n]) fixed.push(n);
+  }
+  return { own, borrow, fixed };
+}
+
+/**
+ * The clip a loaded move file gives (LazyClips): null when the file has no animation or its
+ * retargeted clip has no tracks left (another bone naming) — better no move than a frozen pose.
+ */
+export const usableClip = (clip: THREE.AnimationClip | null | undefined): THREE.AnimationClip | null => (clip && clip.tracks.length > 0 ? clip : null);
+
+/**
+ * Folds one finished clip load into what a model has so far: a clip joins `clips`; either way the
+ * name is final (`settled`), so a request for a move whose load failed (null) is dropped at once.
+ */
+export function foldClip(got: { clips: Record<string, THREE.AnimationClip>; settled: Set<string> }, name: string, clip: THREE.AnimationClip | null) {
+  if (clip) got.clips = { ...got.clips, [name]: clip };
+  got.settled.add(name);
+  return got;
 }
 
 /**

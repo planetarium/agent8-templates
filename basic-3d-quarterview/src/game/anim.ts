@@ -11,6 +11,31 @@ import * as THREE from 'three';
  */
 export type AnimState = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'fall' | 'swim';
 
+/** The gun clip set a held item plays (game/hold.ts gunClipSet), null: no gun. */
+export type GunSet = 'rifle' | 'pistol' | null;
+type MovementKeys = { idle: string; walk: string; run: string };
+
+/**
+ * Which `src/assets.json` key idle / walk / run play, per gun clip set. The library has no pistol
+ * walk: a short gun walks with the rifle walk (the gun hand doesn't swing; the support arm keeps
+ * the rifle pose — an aiming split body puts the pistol idle arms on top, see upperClip).
+ */
+export const MOVEMENT_KEYS: Record<'plain' | 'rifle' | 'pistol', MovementKeys> = {
+  plain: { idle: 'anims/idle', walk: 'anims/walk', run: 'anims/run' },
+  rifle: { idle: 'anims/rifle-idle', walk: 'anims/rifle-walk', run: 'anims/rifle-run' },
+  pistol: { idle: 'anims/pistol-idle', walk: 'anims/rifle-walk', run: 'anims/pistol-run' },
+};
+export const movementKeys = (gun: GunSet): MovementKeys => MOVEMENT_KEYS[gun ?? 'plain'];
+
+/**
+ * The clip a split body (legs walk, upper body aims) plays on the upper body: the one the legs
+ * play, idle when standing; a walking pistol keeps the pistol idle arms (its walk is the rifle
+ * walk, whose arms hold a long gun).
+ */
+export function upperClip(gun: GunSet, moving: boolean, legsClip: string): string {
+  return !moving || (gun === 'pistol' && legsClip === 'walk') ? 'idle' : legsClip;
+}
+
 /**
  * One-shot moves played over the movement state, each clip `src/assets.json` `anims/<name>`
  * (punch2 / kick2 / kick3: other punches and kicks for combos). `death` holds its last frame;

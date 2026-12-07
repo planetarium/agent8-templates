@@ -5,8 +5,8 @@ import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import assets from '../assets.json';
 import { PLAYER } from '../config';
-import { newActionState, setMoveClips, stepAction } from '../game/actions';
-import { ACTIONS, anim, retarget, type ActionName, type AnimState } from '../game/anim';
+import { moveSources, newActionState, setMoveClips, stepAction } from '../game/actions';
+import { anim, movementKeys, retarget, upperClip, type ActionName, type AnimState, type GunSet } from '../game/anim';
 import { aimBlend, aimSpine, findSpine, splitClip, splitsBody, stepLegs, weightedAim, type AimArc, type LegState } from '../game/aimRig';
 import type { AssetMeta } from '../game/assetMeta';
 import { findHand, yawOf } from '../game/hold';
@@ -14,30 +14,14 @@ import { ACTION_URLS, LazyClips, animUrl, type ClipMap } from './models/LazyClip
 import { HeldProp, gunClips, useAssetMetaWhenRead, useBodyFollowsAim, type Hold } from './models/HeldProp';
 
 const MODEL = assets.models['characters/base'].url;
-const CLIP_URLS = {
-  idle: assets.animations['anims/idle'].url,
-  walk: assets.animations['anims/walk'].url,
-  run: assets.animations['anims/run'].url,
-  jump: assets.animations['anims/jump'].url,
+const ANIMS = assets.animations as Record<string, { url: string }>;
+/** idle / walk / run of a gun clip set (game/anim.ts MOVEMENT_KEYS), plus the jump (no gun jump in the library). */
+const urlsFor = (gun: GunSet) => {
+  const k = movementKeys(gun);
+  return { idle: ANIMS[k.idle].url, walk: ANIMS[k.walk].url, run: ANIMS[k.run].url, jump: ANIMS['anims/jump'].url };
 };
-/** Holding a gun: rifle idle / walk / run (no rifle jump in the library). */
-const RIFLE_URLS: typeof CLIP_URLS = {
-  ...CLIP_URLS,
-  idle: assets.animations['anims/rifle-idle'].url,
-  walk: assets.animations['anims/rifle-walk'].url,
-  run: assets.animations['anims/rifle-run'].url,
-};
-/**
- * Holding a short gun: pistol idle / run. The library has no pistol walk, so walk is the rifle
- * walk — both hands stay on the gun (the plain walk would swing the gun hand).
- */
-const PISTOL_URLS: typeof CLIP_URLS = {
-  ...CLIP_URLS,
-  idle: assets.animations['anims/pistol-idle'].url,
-  walk: assets.animations['anims/rifle-walk'].url,
-  run: assets.animations['anims/pistol-run'].url,
-};
-const GUN_URLS = { rifle: RIFLE_URLS, pistol: PISTOL_URLS };
+const CLIP_URLS = urlsFor(null);
+const GUN_URLS = { rifle: urlsFor('rifle'), pistol: urlsFor('pistol') };
 type ClipName = keyof typeof CLIP_URLS;
 const CLIP_NAMES = Object.keys(CLIP_URLS) as ClipName[];
 /** Falling reuses the jump clip (held on its last frame). */
@@ -49,10 +33,14 @@ const CLIP_OF: Record<AnimState, string> = { idle: 'idle', walk: 'walk', run: 'r
 const LATE_FALLBACK: Record<string, ClipName> = { sprint: 'run', swim: 'idle' };
 const LOOP_URLS = Object.fromEntries(['sprint', 'swim'].flatMap((n) => (animUrl(n) ? [[n, animUrl(n)!]] : [])));
 const LOOP_URLS_GUN = Object.fromEntries(Object.entries(LOOP_URLS).filter(([n]) => n !== 'sprint'));
-/** Moves with no clip URL in src/assets.json: asking for one is dropped at once. */
-const NO_URL = ACTIONS.filter((n) => !ACTION_URLS[n]);
-/** All the moves load in the background once the character shows (a request waits up to MOVE_WAIT for its clip). */
-const MOVE_URLS = ACTION_URLS as Record<string, string>;
+/**
+ * The base character has no move clips of its own and is a mixamorig rig: every move with a URL is
+ * borrowed, loaded in the background once it shows (a request waits up to MOVE_WAIT for its clip);
+ * a move with no URL in src/assets.json is final at once (asking for it is dropped).
+ */
+const MOVES = moveSources([], true, ACTION_URLS);
+const NO_URL = MOVES.fixed;
+const MOVE_URLS = MOVES.borrow as Record<string, string>;
 const FADE = 0.15;
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
@@ -197,10 +185,9 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
     }
     settle.current = Math.max(0, settle.current - delta);
     const moving = anim.state === 'walk' || anim.state === 'run' || anim.state === 'sprint';
-    // the upper body holds the gun pose of the clip the legs play; a walking pistol keeps the
-    // pistol idle arms (its walk is the rifle walk, whose arms hold a long gun)
+    // the upper body holds the gun pose of the clip the legs play (game/anim.ts upperClip)
     const legsClip = current.current ?? 'idle';
-    const up = `${!moving || (gun === 'pistol' && legsClip === 'walk') ? 'idle' : legsClip}:up`;
+    const up = `${upperClip(gun, moving, legsClip)}:up`;
     if (up !== upper.current) {
       actions[up]?.reset().fadeIn(FADE).play();
       if (upper.current) actions[upper.current]?.fadeOut(FADE);

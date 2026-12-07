@@ -40,8 +40,9 @@ keyboard.
   against `BOXES`, `RAMPS` and `FIELDS` (before the camera). No player body.
 - `CameraRig.tsx` — eyes at `player.pos + eyeHeight`, rotation from `rig`;
   pointer lock on click, drag fallback, touch drag.
-- `Character.tsx` — verse8 base character with clip cross-fade. Not mounted;
-  use it for NPCs or remote players.
+- `Character.tsx` — verse8 base character with clip cross-fade. Not mounted.
+  It follows the one global `anim`, so it fits one body only: draw NPCs and
+  remote players with `<AnimatedModel source>` (each its own `source`).
 - `Level.tsx` — sky, fog, lights, and a mesh for every box, ramp and height
   field in `world.ts` (each list may be empty).
 - `MobileControls.tsx` — joystick + JUMP, shown on touch devices up front.

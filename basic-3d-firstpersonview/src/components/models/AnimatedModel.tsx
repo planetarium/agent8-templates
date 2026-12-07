@@ -5,8 +5,8 @@ import { useAnimations, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import assets from '../../assets.json';
-import { newActionState, pickMoveClip, setMoveClips, stepAction, type ActionState } from '../../game/actions';
-import { ACTIONS, retarget, type Acting, type ActionName, type AnimState } from '../../game/anim';
+import { moveSources, newActionState, setMoveClips, stepAction, type ActionState } from '../../game/actions';
+import { movementKeys, retarget, type Acting, type ActionName, type AnimState, type GunSet } from '../../game/anim';
 import { fitModel } from '../../game/fitModel';
 import { clipGroundOffsets } from '../../game/groundClips';
 import type { AssetMeta } from '../../game/assetMeta';
@@ -17,12 +17,11 @@ import { HeldProp, gunClips, useAssetMetaWhenRead, useBodyFollowsAim, type Hold 
 // mixamorig skeleton that ships without clips of its own can borrow them — the rifle set while
 // it holds a gun, the pistol set while it holds a short one.
 const SHARED = ['idle', 'walk', 'run'] as const;
-const SHARED_URLS = SHARED.map((n) => assets.animations[`anims/${n}`].url);
-const GUN_URLS = {
-  rifle: SHARED.map((n) => assets.animations[`anims/rifle-${n}`].url),
-  // no pistol walk in the library: the rifle walk keeps both hands on the gun
-  pistol: [assets.animations['anims/pistol-idle'].url, assets.animations['anims/rifle-walk'].url, assets.animations['anims/pistol-run'].url],
-};
+const ANIMS = assets.animations as Record<string, { url: string }>;
+/** idle / walk / run URLs of a gun clip set (game/anim.ts MOVEMENT_KEYS: a short gun walks with the rifle walk). */
+const urlsFor = (gun: GunSet) => SHARED.map((n) => ANIMS[movementKeys(gun)[n]].url);
+const SHARED_URLS = urlsFor(null);
+const GUN_URLS = { rifle: urlsFor('rifle'), pistol: urlsFor('pistol') };
 const FADE = 0.15;
 const STATES: AnimState[] = ['idle', 'walk', 'run', 'sprint', 'jump', 'fall', 'swim'];
 /** Ground offsets per model URL (model units, so every copy of a model shares them): sampled once. */
@@ -45,7 +44,7 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
   const gltf = useGLTF(url);
   const gun = gunClips(hold, meta);
   const shared = useGLTF(gun ? GUN_URLS[gun] : SHARED_URLS);
-  const { scene, clips, unit, lift, ground, ownMoves, borrow } = useMemo(() => {
+  const { scene, clips, unit, lift, ground, ownMoves, borrow, fixed } = useMemo(() => {
     const scene = clone(gltf.scene); // skinned models need a real skeleton clone per instance
     scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
@@ -65,14 +64,12 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
     // template's clip (src/assets.json `anims/<move>`), all loaded after the model shows (a request
     // waits up to MOVE_WAIT for its clip). A model with neither gets no such move: asking for it is
     // dropped at once.
+    const names = gltf.animations.map((a) => a.name);
+    const sources = moveSources(names, !!scene.getObjectByName('mixamorigHips'), ACTION_URLS);
     const ownMoves: ClipMap = {};
-    const own = gltf.animations.map((a) => a.name);
-    for (const n of ACTIONS) {
-      const pick = pickMoveClip(own, n);
-      if (pick) ownMoves[n] = gltf.animations[own.indexOf(pick)];
-    }
-    const borrow: Record<string, string> = {};
-    if (scene.getObjectByName('mixamorigHips')) for (const n of ACTIONS) if (!ownMoves[n] && ACTION_URLS[n]) borrow[n] = ACTION_URLS[n];
+    for (const [n, clipName] of Object.entries(sources.own) as [string, string][]) ownMoves[n] = gltf.animations[names.indexOf(clipName)];
+    const borrow = sources.borrow as Record<string, string>;
+    const fixed = sources.fixed;
     // fitModel sizes the model (unit) and stands its bind pose on y = 0 (lift). A clip can sit
     // lower or higher than the bind pose (a borrowed clip straightens bent legs), so each clip
     // this model can play is posed off screen once (per URL) and gets its own ground offset.
@@ -88,7 +85,7 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
       );
       GROUND.set(key, ground);
     }
-    return { scene, clips, ...fit, ground, ownMoves, borrow };
+    return { scene, clips, ...fit, ground, ownMoves, borrow, fixed };
   }, [url, gltf, shared, height, gun]);
 
   const group = useRef<THREE.Group>(null);
@@ -99,7 +96,6 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
   const moves = useRef<ActionState | null>(null);
   // borrowed moves: all load once the model shows (only with a source — without one no move can be asked for)
   /** Moves whose clip is final from the start: the model's own, and those it cannot borrow. */
-  const fixed = useMemo(() => ACTIONS.filter((n) => !borrow[n]), [borrow]);
   const onMoves = useCallback(
     (loaded: ClipMap, settled: ReadonlySet<string>) => {
       const s = (moves.current ??= newActionState());

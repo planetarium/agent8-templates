@@ -7,6 +7,7 @@ import { useGLTF } from '@react-three/drei';
 import type * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import assets from '../../assets.json';
+import { foldClip, usableClip } from '../../game/actions';
 import { ACTIONS, pinHipsTravel, retarget, type ActionName } from '../../game/anim';
 
 export type ClipMap = Record<string, THREE.AnimationClip>;
@@ -43,8 +44,7 @@ function Loader(props: { rig: THREE.Object3D; name: string; url: string; pin: bo
     const c = retarget(raw, bind, source.scene);
     c.name = name;
     if (pin) pinHipsTravel(c, bind);
-    // a file on other bone names retargets to nothing: better no move than a frozen pose
-    return c.tracks.length > 0 ? c : null;
+    return usableClip(c); // a file on other bone names retargets to nothing (game/actions.ts)
   }, [rig, name, source, pin]);
   useEffect(() => {
     if (!clip) console.warn(`clip ${url} has no tracks for this rig (needs mixamorig bone names); left out`);
@@ -77,9 +77,7 @@ export function LazyClips({
   report.current = onLoad;
   const onClip = useMemo(
     () => (name: string, clip: THREE.AnimationClip | null) => {
-      const g = got.current;
-      if (clip) g.clips = { ...g.clips, [name]: clip };
-      g.settled.add(name);
+      const g = foldClip(got.current, name, clip); // loaded or failed: final either way
       report.current(g.clips, g.settled);
     },
     [],

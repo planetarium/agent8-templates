@@ -16,15 +16,15 @@
     },
     "anims/sprint": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/run-fast.glb",
-      "description": "fast run loop, in place (mixamorig) — `<Character>` state `sprint` (loaded when first used; AnimatedModel does not borrow it)"
+      "description": "fast run loop, in place (mixamorig) — read by <Character> in the character templates; nothing in this template plays it"
     },
     "anims/jump": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/jump.glb",
-      "description": "jump, played once and held while airborne (mixamorig) — `<Character>` states `jump` / `fall`"
+      "description": "jump (mixamorig) — read by <Character> in the character templates; nothing in this template plays it"
     },
     "anims/swim": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/swim.glb",
-      "description": "swim loop, in place (mixamorig) — `<Character>` state `swim` (loaded when first used; AnimatedModel does not borrow it)"
+      "description": "swim loop, in place (mixamorig) — read by <Character> in the character templates; nothing in this template plays it"
     },
     "anims/idle-01": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/idle-01.glb",
