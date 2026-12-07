@@ -46,6 +46,11 @@ Read this, then `PROJECT/Structure.md`, before changing code.
   their physics. Leave the player controller (`src/game/player.ts`) as it is.
 - Register asset URLs in `src/assets.json`; load models with drei `useGLTF`
   inside `<Suspense>`.
+- Enemies / NPCs have combat moves built in: keep one `source` object per
+  `<AnimatedModel>` and set `source.action` to 'attack' | 'punch' | 'punch2'
+  | 'kick' | 'kick2' | 'kick3' | 'cast' | 'hit' | 'dance' | 'death'
+  (`src/game/anim.ts`) — it plays once and goes back to null; 'death' stays
+  down until you set it to null.
 
 ## Commands
 

@@ -92,6 +92,11 @@ const MODELS = [
   'src/components/models/Props.tsx',
   'src/components/models/AnimatedModel.tsx',
   'src/components/models/HeldProp.tsx',
+  // Moves (attack / hit / death …) over the movement clips: actions.ts plays them,
+  // LazyClips loads the `anims/<move>` clips (and Character's sprint / swim) in the background
+  'src/game/actions.ts',
+  'src/game/actions.test.ts',
+  'src/components/models/LazyClips.tsx',
 ];
 
 // Character views on the box / ramp / height-field stage: the controller plus

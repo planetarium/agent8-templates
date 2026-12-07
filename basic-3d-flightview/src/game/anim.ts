@@ -2,13 +2,40 @@
 // <Character> plays, plus the clip retargeting for separate-GLB mixamo clips.
 import * as THREE from 'three';
 
-export type AnimState = 'idle' | 'walk' | 'run' | 'jump' | 'fall';
+/**
+ * Movement states, each a looping clip (`src/assets.json` `anims/<state>`; fall holds the jump).
+ * The player code picks one every frame (`animState()` in components/Player.tsx): `sprint`
+ * (faster than run) and `swim` are there for a game that adds a sprint speed or water — return
+ * them from `animState()`. Until their clips have loaded, sprint shows run and swim idle.
+ */
+export type AnimState = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'fall' | 'swim';
+
+/**
+ * One-shot moves played over the movement state, each clip `src/assets.json` `anims/<name>`
+ * (punch2 / kick2 / kick3: other punches and kicks for combos). `death` holds its last frame;
+ * the others play once and hand back to the movement state.
+ */
+export type ActionName = 'attack' | 'punch' | 'punch2' | 'kick' | 'kick2' | 'kick3' | 'cast' | 'hit' | 'dance' | 'death';
+export const ACTIONS: readonly ActionName[] = ['attack', 'punch', 'punch2', 'kick', 'kick2', 'kick3', 'cast', 'hit', 'dance', 'death'];
+
+/**
+ * Set `action` to play a move: the character plays it once and sets it back to null when the
+ * clip ends (`death` stays — set null to stand up again). While it is not null the move is
+ * still playing, so a game can read it (`anim.action === 'death'` = dead). Setting the same
+ * name again while it plays does nothing; a different name cuts over to it.
+ */
+export type Acting = { action?: ActionName | null };
 
 /** Written by the player controller every frame, read by <Character>. */
 export const anim = {
   state: 'idle' as AnimState,
   /** Bump on every take-off so a second jump restarts the clip. */
   jumps: 0,
+  /**
+   * Attack / hit / death … (see `Acting`): the game sets it, <Character> clears it. The player
+   * stands still while it is set (no walking or jumping out of a punch or a death).
+   */
+  action: null as ActionName | null,
 };
 
 const HIPS = 'mixamorigHips';

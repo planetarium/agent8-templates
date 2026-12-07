@@ -1,15 +1,17 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useAnimations, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import assets from '../assets.json';
 import { PLAYER } from '../config';
-import { anim, retarget, type AnimState } from '../game/anim';
+import { newActionState, stepAction } from '../game/actions';
+import { ACTIONS, anim, retarget, type AnimState } from '../game/anim';
 import { aimBlend, aimSpine, findSpine, splitClip, splitsBody, stepLegs, weightedAim, type AimArc, type LegState } from '../game/aimRig';
 import type { AssetMeta } from '../game/assetMeta';
 import { findHand, yawOf } from '../game/hold';
-import { HeldProp, useAssetMetaWhenRead, useBodyFollowsAim, usesRifleClips, type Hold } from './models/HeldProp';
+import { ACTION_URLS, LazyClips, animUrl, type ClipMap } from './models/LazyClips';
+import { HeldProp, gunClips, useAssetMetaWhenRead, useBodyFollowsAim, type Hold } from './models/HeldProp';
 
 const MODEL = assets.models['characters/base'].url;
 const CLIP_URLS = {
@@ -25,10 +27,25 @@ const RIFLE_URLS: typeof CLIP_URLS = {
   walk: assets.animations['anims/rifle-walk'].url,
   run: assets.animations['anims/rifle-run'].url,
 };
+/** Holding a short gun: pistol idle / run (the library has no pistol walk: the plain walk). */
+const PISTOL_URLS: typeof CLIP_URLS = {
+  ...CLIP_URLS,
+  idle: assets.animations['anims/pistol-idle'].url,
+  run: assets.animations['anims/pistol-run'].url,
+};
+const GUN_URLS = { rifle: RIFLE_URLS, pistol: PISTOL_URLS };
 type ClipName = keyof typeof CLIP_URLS;
 const CLIP_NAMES = Object.keys(CLIP_URLS) as ClipName[];
 /** Falling reuses the jump clip (held on its last frame). */
-const CLIP_OF: Record<AnimState, ClipName> = { idle: 'idle', walk: 'walk', run: 'run', jump: 'jump', fall: 'jump' };
+const CLIP_OF: Record<AnimState, string> = { idle: 'idle', walk: 'walk', run: 'run', sprint: 'sprint', jump: 'jump', fall: 'jump', swim: 'swim' };
+/**
+ * Loaded after the character shows: the moves and the sprint / swim loops. Until a loop is in,
+ * its state plays the clip here; with a gun, sprint stays on the gun's run.
+ */
+const LATE_FALLBACK: Record<string, ClipName> = { sprint: 'run', swim: 'idle' };
+const LOOP_URLS = Object.fromEntries(['sprint', 'swim'].flatMap((n) => (animUrl(n) ? [[n, animUrl(n)!]] : [])));
+const LATE_URLS = { ...(ACTION_URLS as Record<string, string>), ...LOOP_URLS };
+const LATE_URLS_GUN = Object.fromEntries(Object.entries(LATE_URLS).filter(([n]) => n !== 'sprint'));
 const FADE = 0.15;
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
@@ -53,10 +70,11 @@ function Capsule() {
 
 function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   const gltf = useGLTF(MODEL);
-  const urls = usesRifleClips(hold, meta) ? RIFLE_URLS : CLIP_URLS;
+  const gun = gunClips(hold, meta);
+  const urls = gun ? GUN_URLS[gun] : CLIP_URLS;
   const sources = useGLTF(CLIP_NAMES.map((n) => urls[n]));
-  // split body: a gun with an aim, in the right hand (a left-hand gun keeps the whole-body turn)
-  const aiming = splitsBody(usesRifleClips(hold, meta), hold);
+  // split body: a rifle with an aim, in the right hand (a left-hand gun or a pistol keeps the whole-body turn)
+  const aiming = splitsBody(gun === 'rifle', hold);
   const { scene, clips, split } = useMemo(() => {
     const scene = clone(gltf.scene);
     scene.traverse((o) => {
@@ -76,9 +94,19 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   const group = useRef<THREE.Group>(null);
   // aiming a gun without a split body: the whole drawn body turns to the aim
   useBodyFollowsAim(group, split ? undefined : hold, meta);
-  const { actions } = useAnimations(clips, group);
-  const current = useRef<ClipName | null>(null);
+  const { actions, mixer } = useAnimations(clips, group);
+  const current = useRef<string | null>(null);
   const jumps = useRef(anim.jumps);
+  // moves (anim.action: attack / hit / death …) and the sprint / swim loops, loaded after the character shows
+  const moves = useRef(newActionState());
+  const late = useRef<ClipMap>({});
+  const acting = useRef(false);
+  const onLate = useCallback((c: ClipMap) => {
+    late.current = c;
+    moves.current.clips = Object.fromEntries(ACTIONS.flatMap((n) => (c[n] ? [[n, c[n]]] : [])));
+  }, []);
+  /** The playing action of a clip: one of the first four (drei) or a late-loaded loop. */
+  const actionOf = (name: string, g: THREE.Object3D) => actions[name] ?? (late.current[name] ? mixer.clipAction(late.current[name], g) : null);
 
   useEffect(() => {
     const jump = actions.jump;
@@ -87,15 +115,22 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
     jump.clampWhenFinished = true;
   }, [actions]);
 
-  // idle / walk / run / jump / fall, cross-faded.
+  // a move over everything else; otherwise the movement state's clip, cross-faded.
   useFrame(() => {
-    const name = CLIP_OF[anim.state];
+    const g = group.current;
+    if (!g) return;
+    const step = stepAction(moves.current, anim, mixer, g, current.current ? actionOf(current.current, g) : null, FADE);
+    acting.current = step === 'start' || step === 'playing';
+    if (acting.current || step === 'ended') current.current = null; // fade the movement clip back in after
+    if (acting.current) return;
+    const want = CLIP_OF[anim.state];
+    const name = actions[want] || late.current[want] ? want : (LATE_FALLBACK[want] ?? want);
     const tookOff = anim.jumps !== jumps.current;
     jumps.current = anim.jumps;
     if (name === current.current && !(tookOff && name === 'jump')) return;
-    const next = actions[name];
+    const next = actionOf(name, g);
     if (!next) return;
-    const prev = current.current ? actions[current.current] : null;
+    const prev = current.current ? actionOf(current.current, g) : null;
     if (prev === next) next.reset().play();
     else {
       next.reset().fadeIn(FADE).play();
@@ -127,6 +162,12 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
     }
   });
   function aimFrame(g: THREE.Group, aim: NonNullable<Hold['aim']>, delta: number) {
+    if (acting.current || anim.state === 'swim') {
+      // a move or swimming plays the whole body: the upper-body clip steps aside until it ends
+      if (upper.current) actions[upper.current]?.fadeOut(FADE);
+      upper.current = null;
+      return;
+    }
     const moving = anim.state === 'walk' || anim.state === 'run';
     const up = `${moving ? anim.state : 'idle'}:up`;
     if (up !== upper.current) {
@@ -151,24 +192,27 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
     <group ref={group}>
       <primitive object={scene} />
       {hold && <HeldProp rig={scene} {...hold} aimByBody={!!split} />}
+      <LazyClips rig={gltf.scene} urls={gun ? LATE_URLS_GUN : LATE_URLS} onLoad={onLate} />
     </group>
   );
 }
 
 /**
  * The verse8 base character (feet at the origin, facing +z); a capsule until it loads.
- * `hold` puts a weapon / tool in its hand (models/HeldProp); a gun switches to the rifle clips.
+ * `hold` puts a weapon / tool in its hand (models/HeldProp); a gun switches to the rifle clips,
+ * a short gun to the pistol ones. Moves: set `anim.action` (game/anim.ts) — 'attack', 'punch',
+ * 'kick', 'cast', 'hit' play once and clear it, 'death' stays down until set back to null.
  */
 export function Character({ hold }: { hold?: Hold } = {}) {
   // the weapon's info file says whether it is a gun; until it arrives, its file name does
   const meta = useAssetMetaWhenRead(hold?.url);
-  const rifle = usesRifleClips(hold, meta);
+  const gun = gunClips(hold, meta);
   return (
     <Suspense fallback={<Capsule />}>
       {/* other clips = a fresh mixer, so the playing-clip ref starts over. Only the clip set
-          re-mounts: rifle or plain, split (gun + aim + right hand) or whole — an `aim` on a
-          sword, or a left-hand gun's, changes nothing here */}
-      <Model key={`${rifle ? 'rifle' : 'plain'}|${splitsBody(rifle, hold) ? 'split' : 'whole'}`} hold={hold} meta={meta} />
+          re-mounts: rifle, pistol or plain, split (rifle + aim + right hand) or whole — an `aim`
+          on a sword, or a left-hand gun's, changes nothing here */}
+      <Model key={`${gun ?? 'plain'}|${splitsBody(gun === 'rifle', hold) ? 'split' : 'whole'}`} hold={hold} meta={meta} />
     </Suspense>
   );
 }

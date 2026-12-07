@@ -41,7 +41,7 @@ export type Hold = {
    * An object that is no longer passed (replaced, or the weapon is gone) is left `valid: false`.
    */
   muzzle?: Muzzle;
-  /** Rifle idle / walk / run clips while holding a gun (default true for guns). */
+  /** Gun idle / walk / run clips while holding a gun (default true): rifle ones, pistol ones for a short gun (`gunClips`). */
   rifleClips?: boolean;
 };
 
@@ -60,6 +60,21 @@ export function holdKind(hold: Hold, meta: AssetMeta | null): GripKind {
 export function usesRifleClips(hold: Hold | undefined, meta: AssetMeta | null) {
   if (!hold || hold.rifleClips === false) return false;
   return holdKind(hold, meta) === 'gun';
+}
+
+/** A gun this long (m, the info file's `lengthM`) or shorter plays the pistol clips. */
+export const PISTOL_MAX_M = 0.4;
+
+/**
+ * The gun clip set a hold plays: 'pistol' for a short gun (`lengthM` ≤ PISTOL_MAX_M from
+ * `override` or the info file; without one, a pistol / revolver / handgun file name), 'rifle' for
+ * any other gun, null when not holding a gun (or `rifleClips: false`).
+ */
+export function gunClips(hold: Hold | undefined, meta: AssetMeta | null): 'rifle' | 'pistol' | null {
+  if (!hold || !usesRifleClips(hold, meta)) return null;
+  const len = hold.override?.lengthM ?? gripFromMeta(meta)?.lengthM;
+  const short = len !== undefined ? len <= PISTOL_MAX_M : /pistol|revolver|handgun/i.test(hold.url);
+  return short ? 'pistol' : 'rifle';
 }
 
 const _q = new THREE.Quaternion();

@@ -8,19 +8,31 @@
   "animations": {
     "anims/idle": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/idle-00.glb",
-      "description": "idle loop (mixamorig)"
+      "description": "idle loop (mixamorig) — state `idle`"
     },
     "anims/walk": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/walk.glb",
-      "description": "walk loop, in place (mixamorig)"
+      "description": "walk loop, in place (mixamorig) — state `walk`"
     },
     "anims/run": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/run-medium.glb",
-      "description": "run loop, in place (mixamorig)"
+      "description": "run loop, in place (mixamorig) — state `run`"
+    },
+    "anims/sprint": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/run-fast.glb",
+      "description": "fast run loop, in place (mixamorig) — state `sprint`"
     },
     "anims/jump": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/jump.glb",
-      "description": "jump, played once and held while airborne (mixamorig)"
+      "description": "jump, played once and held while airborne (mixamorig) — states `jump` / `fall`"
+    },
+    "anims/swim": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/swim.glb",
+      "description": "swim loop, in place (mixamorig) — state `swim`"
+    },
+    "anims/idle-01": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/idle-01.glb",
+      "description": "another idle loop (mixamorig) — put its url on anims/idle to use it"
     },
     "anims/rifle-idle": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/rifle-idle.glb",
@@ -33,6 +45,62 @@
     "anims/rifle-run": {
       "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/rifle-run.glb",
       "description": "run loop holding a rifle, in place (mixamorig)"
+    },
+    "anims/pistol-idle": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/pistol-idle.glb",
+      "description": "idle loop holding a pistol (mixamorig) — played instead of idle while a character holds a short gun"
+    },
+    "anims/pistol-run": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/pistol-run.glb",
+      "description": "run loop holding a pistol, in place (mixamorig) — played instead of run while a character holds a short gun"
+    },
+    "anims/attack": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/melee-attack.glb",
+      "description": "melee weapon swing, played once (mixamorig) — move `attack`"
+    },
+    "anims/punch": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/punch-00.glb",
+      "description": "punch, played once (mixamorig) — move `punch`"
+    },
+    "anims/punch2": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/punch-01.glb",
+      "description": "another punch, played once (mixamorig) — move `punch2`"
+    },
+    "anims/kick": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/kick-00.glb",
+      "description": "kick, played once (mixamorig) — move `kick`"
+    },
+    "anims/kick2": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/kick-01.glb",
+      "description": "another kick, played once (mixamorig) — move `kick2`"
+    },
+    "anims/kick3": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/kick-02.glb",
+      "description": "another kick, played once (mixamorig) — move `kick3`"
+    },
+    "anims/cast": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/cast.glb",
+      "description": "spell cast, played once (mixamorig) — move `cast`"
+    },
+    "anims/hit": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/hit-to-body.glb",
+      "description": "flinch from a hit to the body, played once (mixamorig) — move `hit`"
+    },
+    "anims/dance": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/dance-wave.glb",
+      "description": "wave dance, played once (mixamorig) — move `dance`"
+    },
+    "anims/death": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/death-backward.glb",
+      "description": "falls over backwards and stays down (mixamorig) — move `death`"
+    },
+    "anims/dance-locking": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/dance-locking.glb",
+      "description": "locking dance (mixamorig) — put its url on anims/dance to use it"
+    },
+    "anims/death-forward": {
+      "url": "https://agent8-games.verse8.io/assets/3d/animations/mixamorig/death-foward.glb",
+      "description": "falls over forwards (mixamorig; the file name is spelled 'foward') — put its url on anims/death to use it"
     }
   },
   "textures": {

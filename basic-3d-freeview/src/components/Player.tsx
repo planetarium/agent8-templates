@@ -32,6 +32,11 @@ export function Player() {
 
   useFrame((_, delta) => {
     moveAxis(axis);
+    // a move (anim.action: attack, hit, death …) holds the player still until it ends
+    if (anim.action) {
+      axis.x = axis.y = 0;
+      input.jumpPressedAt = -Infinity;
+    }
     // camera-relative: forward = away from the camera; walk unless running.
     // A held direction keeps its basis while the camera auto-follows (latchMoveYaw).
     const len = Math.hypot(axis.x, axis.y);
