@@ -14,8 +14,8 @@ const COLLIDERS: Aabb[] = BOXES.map(boxAabb);
 
 /**
  * Kinematic controller (game/player.ts). The local player has no visible body:
- * the camera (CameraRig) is its eyes. Character.tsx is still here for other
- * characters (NPCs, remote players).
+ * the camera (CameraRig) is its eyes. Draw NPCs and remote players with
+ * <AnimatedModel source> (Character.tsx follows the one global `anim`).
  */
 export function Player() {
   useFrame((_, delta) => {

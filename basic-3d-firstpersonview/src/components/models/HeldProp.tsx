@@ -7,7 +7,7 @@ import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { latestAssetMeta, loadAssetMeta, useStoredAssetMeta, type AssetMeta } from '../../game/assetMeta';
 import { gripFromMeta, gripMatrix, kindOf, resolveGrip, sceneVertices, type GripKind, type GripOverride } from '../../game/grip';
-import { followAim, holdInHand, yawOf, type Aim, type Muzzle, type Side } from '../../game/hold';
+import { followAim, holdGunClips, holdInHand, yawOf, type Aim, type Muzzle, type Side } from '../../game/hold';
 
 export type { Aim, Muzzle } from '../../game/hold';
 export { useAssetMetaWhenRead } from '../../game/assetMeta';
@@ -41,7 +41,7 @@ export type Hold = {
    * An object that is no longer passed (replaced, or the weapon is gone) is left `valid: false`.
    */
   muzzle?: Muzzle;
-  /** Rifle idle / walk / run clips while holding a gun (default true for guns). */
+  /** Gun idle / walk / run clips while holding a gun (default true): rifle ones, pistol ones for a short gun (`gunClips`). */
   rifleClips?: boolean;
 };
 
@@ -54,12 +54,13 @@ export function holdKind(hold: Hold, meta: AssetMeta | null): GripKind {
 }
 
 /**
- * Whether this hold plays the rifle clips: a gun, unless `rifleClips: false`. `meta` = the
- * weapon's info file (`useAssetMetaWhenRead(hold?.url)`; null until it arrives).
+ * The gun clip set a hold plays (game/hold.ts `holdGunClips` / `gunClipSet`): 'pistol' for a short
+ * gun (`lengthM` ≤ PISTOL_MAX_M from a valid `override`, else the info file; with neither, a
+ * pistol / revolver / handgun file name), 'rifle' for any other gun, null when not holding a gun
+ * (or `rifleClips: false`). `meta` = the weapon's info file (null until it arrives).
  */
-export function usesRifleClips(hold: Hold | undefined, meta: AssetMeta | null) {
-  if (!hold || hold.rifleClips === false) return false;
-  return holdKind(hold, meta) === 'gun';
+export function gunClips(hold: Hold | undefined, meta: AssetMeta | null): 'rifle' | 'pistol' | null {
+  return hold ? holdGunClips(hold, holdKind(hold, meta), gripFromMeta(meta)?.lengthM) : null;
 }
 
 const _q = new THREE.Quaternion();
@@ -70,13 +71,16 @@ const _v = new THREE.Vector3();
  * movement code rotates) toward `hold.aim.yaw` by its weight, and back when the aim drops. The
  * movement code's facing is left alone. No gun or no aim: the group stays at 0.
  */
-export function useBodyFollowsAim(group: RefObject<THREE.Group | null>, hold: Hold | undefined, meta: AssetMeta | null) {
+export function useBodyFollowsAim(group: RefObject<THREE.Group | null>, hold: Hold | undefined, meta: AssetMeta | null, paused?: () => boolean) {
   const gun = !!hold && holdKind(hold, meta) === 'gun';
-  const aim = useRef(hold?.aim);
-  aim.current = gun ? hold?.aim : undefined;
+  const held = useRef(hold?.aim);
+  held.current = gun ? hold?.aim : undefined;
   useFrame((_, delta) => {
     const g = group.current;
-    if (!g || (!aim.current && g.rotation.y === 0)) return;
+    // during a move (a punch, a death) the body holds still instead of turning to the aim
+    if (!g || paused?.()) return;
+    const aim = held;
+    if (!aim.current && g.rotation.y === 0) return;
     let parentYaw = 0;
     if (g.parent) {
       g.parent.getWorldQuaternion(_q);
@@ -102,10 +106,11 @@ class HoldBoundary extends Component<{ children: ReactNode }, { failed: boolean 
   }
 }
 
-type Internal = { rig: THREE.Object3D; aimByBody?: boolean };
+/** `paused`: while it returns true (a move playing) the gun does not turn to the aim. */
+type Internal = { rig: THREE.Object3D; aimByBody?: boolean; paused?: () => boolean };
 type Info = { info: Promise<AssetMeta | null> };
 
-function Prop({ rig, url, side, override, kind, aim, muzzle, aimByBody, info }: Hold & Internal & Info) {
+function Prop({ rig, url, side, override, kind, aim, muzzle, aimByBody, paused, info }: Hold & Internal & Info) {
   const gltf = useGLTF(url);
   // the info file (<url>.meta.json): suspends like useGLTF; null = none (404, other host, timeout)
   const first = use(info);
@@ -114,8 +119,8 @@ function Prop({ rig, url, side, override, kind, aim, muzzle, aimByBody, info }: 
   useStoredAssetMeta(url);
   const meta = latestAssetMeta(url, first);
   // aim / muzzle are read while drawing: keep the latest without re-attaching
-  const live = useRef({ aim, muzzle, aimByBody });
-  live.current = { aim, muzzle, aimByBody };
+  const live = useRef({ aim, muzzle, aimByBody, paused });
+  live.current = { aim, muzzle, aimByBody, paused };
   const overrideKey = JSON.stringify(override ?? null);
   useLayoutEffect(() => {
     const model = gltf.scene.clone(true);
@@ -135,7 +140,7 @@ function Prop({ rig, url, side, override, kind, aim, muzzle, aimByBody, info }: 
       side,
       tip,
       get aim() {
-        return live.current.aim;
+        return live.current.paused?.() ? undefined : live.current.aim;
       },
       get muzzle() {
         return live.current.muzzle;

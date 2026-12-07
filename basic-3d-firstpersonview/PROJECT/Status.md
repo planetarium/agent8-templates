@@ -14,5 +14,5 @@
 ## Not yet
 
 - Arms / held item, head bob, sound, game rules
-- Multiplayer (`@agent8/gameserver` unwired; `Character.tsx` is ready for
-  remote players)
+- Multiplayer (`@agent8/gameserver` unwired; draw remote players with
+  `<AnimatedModel source>`, one `source` each)

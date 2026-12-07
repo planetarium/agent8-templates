@@ -38,7 +38,7 @@ export const DEFAULT_LENGTH_M: Record<GripKind, number> = { gun: 0.7, blade: 0.9
 
 const isKind = (k: unknown): k is GripKind => GRIP_KINDS.includes(k as GripKind);
 const isV3 = (a: unknown): a is V3 => Array.isArray(a) && a.length === 3 && a.every((x) => typeof x === 'number' && Number.isFinite(x));
-const isLength = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 20;
+export const isLength = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 20;
 /** forward and up: non-zero, not parallel. */
 function isPose(point: unknown, forward: unknown, up: unknown): boolean {
   if (!isV3(point) || !isV3(forward) || !isV3(up)) return false;
