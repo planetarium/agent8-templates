@@ -3,39 +3,41 @@
 import * as THREE from 'three';
 
 /**
- * Movement states, each a looping clip (`src/assets.json` `anims/<state>`; fall holds the jump).
- * The player code picks one every frame (`animState()` in components/Player.tsx): `sprint`
- * (faster than run) and `swim` are there for a game that adds a sprint speed or water — return
- * them from `animState()`. Until their clips have loaded, sprint shows run and swim idle.
+ * Movement states. On <Character> each plays `src/assets.json` `anims/<state>` (fall holds the
+ * jump); the movement code picks one every frame. `sprint` (faster than run) and `swim` are for a
+ * game that adds a sprint speed or water: <Character> loads their clips the first time the state
+ * is asked for and shows run / idle until then (with a gun, sprint stays on the gun's run).
+ * <AnimatedModel> plays the model's own clip named for the state, else run / walk / idle.
  */
 export type AnimState = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'fall' | 'swim';
 
 /**
  * One-shot moves played over the movement state, each clip `src/assets.json` `anims/<name>`
  * (punch2 / kick2 / kick3: other punches and kicks for combos). `death` holds its last frame;
- * the others play once and hand back to the movement state.
+ * every other name plays once and hands back to the movement state.
  */
 export type ActionName = 'attack' | 'punch' | 'punch2' | 'kick' | 'kick2' | 'kick3' | 'cast' | 'hit' | 'dance' | 'death';
 export const ACTIONS: readonly ActionName[] = ['attack', 'punch', 'punch2', 'kick', 'kick2', 'kick3', 'cast', 'hit', 'dance', 'death'];
 
 /**
- * Set `action` to play a move: the character plays it once and sets it back to null when the
- * clip ends (`death` stays — set null to stand up again). While it is not null the move is
- * still playing, so a game can read it (`anim.action === 'death'` = dead). Setting the same
- * name again while it plays does nothing; a different name cuts over to it.
+ * Set `action` to play a move: the model plays it once and sets it back to null when the clip
+ * ends. `death` stays down until the game sets null — other names are ignored meanwhile, so keep
+ * the game's own "dead" flag anyway. Setting the same name again while it plays does nothing; a
+ * different name cuts over to it. A move the model has no clip for is dropped (set back to null)
+ * at once, or after a short wait while its clips are still loading. `playing` (written by the
+ * model) is the move actually on screen.
  */
-export type Acting = { action?: ActionName | null };
+export type Acting = { action?: ActionName | null; playing?: ActionName | null };
 
-/** Written by the player controller every frame, read by <Character>. */
+/** The movement code writes `state` / `jumps` every frame; <Character> plays them. */
 export const anim = {
   state: 'idle' as AnimState,
   /** Bump on every take-off so a second jump restarts the clip. */
   jumps: 0,
-  /**
-   * Attack / hit / death … (see `Acting`): the game sets it, <Character> clears it. The player
-   * stands still while it is set (no walking or jumping out of a punch or a death).
-   */
+  /** Attack / hit / death … (see `Acting`): the game sets it, <Character> clears it. */
   action: null as ActionName | null,
+  /** The move <Character> is playing (null: none). Templates with a player body hold the player still while it is set. */
+  playing: null as ActionName | null,
 };
 
 const HIPS = 'mixamorigHips';

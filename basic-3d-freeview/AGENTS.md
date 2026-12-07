@@ -50,13 +50,7 @@ Read this, then `PROJECT/Structure.md`, before changing code.
   asset's info file on its own — don't copy search-result grip values into
   `src/assets.json` or code. Only to change how this game holds it:
   `hold={{ url, override }}`. Don't parent weapons to bones yourself.
-- Combat moves are built in: set `anim.action` (`src/game/anim.ts`) to
-  'attack' | 'punch' | 'punch2' | 'kick' | 'kick2' | 'kick3' | 'cast' |
-  'hit' | 'dance' | 'death' — the player plays it once, stands still
-  meanwhile and goes back to moving (it sets `anim.action` back to null;
-  'death' stays down until you do). Enemies: the same on the `source`
-  object of `<AnimatedModel>`. A gun in `hold` switches idle / run to the
-  rifle or pistol clips by itself.
+- Combat: set `anim.action` (player) / `source.action` (`<AnimatedModel>`) to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null.
 
 ## Commands
 

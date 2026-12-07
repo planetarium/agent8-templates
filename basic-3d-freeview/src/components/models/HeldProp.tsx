@@ -7,7 +7,7 @@ import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { latestAssetMeta, loadAssetMeta, useStoredAssetMeta, type AssetMeta } from '../../game/assetMeta';
 import { gripFromMeta, gripMatrix, kindOf, resolveGrip, sceneVertices, type GripKind, type GripOverride } from '../../game/grip';
-import { followAim, holdInHand, yawOf, type Aim, type Muzzle, type Side } from '../../game/hold';
+import { followAim, gunClipSet, holdInHand, yawOf, type Aim, type Muzzle, type Side } from '../../game/hold';
 
 export type { Aim, Muzzle } from '../../game/hold';
 export { useAssetMetaWhenRead } from '../../game/assetMeta';
@@ -62,19 +62,14 @@ export function usesRifleClips(hold: Hold | undefined, meta: AssetMeta | null) {
   return holdKind(hold, meta) === 'gun';
 }
 
-/** A gun this long (m, the info file's `lengthM`) or shorter plays the pistol clips. */
-export const PISTOL_MAX_M = 0.4;
-
 /**
- * The gun clip set a hold plays: 'pistol' for a short gun (`lengthM` ≤ PISTOL_MAX_M from
- * `override` or the info file; without one, a pistol / revolver / handgun file name), 'rifle' for
- * any other gun, null when not holding a gun (or `rifleClips: false`).
+ * The gun clip set a hold plays (game/hold.ts `gunClipSet`): 'pistol' for a short gun (`lengthM`
+ * ≤ PISTOL_MAX_M from `override`, else the info file; with neither, a pistol / revolver / handgun
+ * file name), 'rifle' for any other gun, null when not holding a gun (or `rifleClips: false`).
  */
 export function gunClips(hold: Hold | undefined, meta: AssetMeta | null): 'rifle' | 'pistol' | null {
-  if (!hold || !usesRifleClips(hold, meta)) return null;
-  const len = hold.override?.lengthM ?? gripFromMeta(meta)?.lengthM;
-  const short = len !== undefined ? len <= PISTOL_MAX_M : /pistol|revolver|handgun/i.test(hold.url);
-  return short ? 'pistol' : 'rifle';
+  if (!hold) return null;
+  return gunClipSet(holdKind(hold, meta), hold.override?.lengthM ?? gripFromMeta(meta)?.lengthM, hold.url, hold.rifleClips !== false);
 }
 
 const _q = new THREE.Quaternion();

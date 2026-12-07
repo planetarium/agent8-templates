@@ -27,11 +27,7 @@ Read this, then `PROJECT/Structure.md`, before changing code.
   their physics.
 - Register asset URLs in `src/assets.json`; load models with drei `useGLTF`
   inside `<Suspense>`.
-- Characters / enemies (`<AnimatedModel>`) have combat moves built in: keep
-  one `source` object per model and set `source.action` to 'attack' |
-  'punch' | 'punch2' | 'kick' | 'kick2' | 'kick3' | 'cast' | 'hit' |
-  'dance' | 'death' (`src/game/anim.ts`) — it plays once and goes back to
-  null; 'death' stays down until you set it to null.
+- Combat (characters / enemies): set `source.action` of an `<AnimatedModel>` to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null.
 
 ## Commands
 

@@ -1,12 +1,12 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useAnimations, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import assets from '../assets.json';
 import { PLAYER } from '../config';
-import { newActionState, stepAction } from '../game/actions';
-import { ACTIONS, anim, retarget, type AnimState } from '../game/anim';
+import { newActionState, setMoveClips, stepAction } from '../game/actions';
+import { anim, retarget, type AnimState } from '../game/anim';
 import { aimBlend, aimSpine, findSpine, splitClip, splitsBody, stepLegs, weightedAim, type AimArc, type LegState } from '../game/aimRig';
 import type { AssetMeta } from '../game/assetMeta';
 import { findHand, yawOf } from '../game/hold';
@@ -39,13 +39,14 @@ const CLIP_NAMES = Object.keys(CLIP_URLS) as ClipName[];
 /** Falling reuses the jump clip (held on its last frame). */
 const CLIP_OF: Record<AnimState, string> = { idle: 'idle', walk: 'walk', run: 'run', sprint: 'sprint', jump: 'jump', fall: 'jump', swim: 'swim' };
 /**
- * Loaded after the character shows: the moves and the sprint / swim loops. Until a loop is in,
- * its state plays the clip here; with a gun, sprint stays on the gun's run.
+ * The sprint / swim loops load the first time their state is asked for; until then the state
+ * plays the clip here. With a gun, sprint stays on the gun's run.
  */
 const LATE_FALLBACK: Record<string, ClipName> = { sprint: 'run', swim: 'idle' };
 const LOOP_URLS = Object.fromEntries(['sprint', 'swim'].flatMap((n) => (animUrl(n) ? [[n, animUrl(n)!]] : [])));
-const LATE_URLS = { ...(ACTION_URLS as Record<string, string>), ...LOOP_URLS };
-const LATE_URLS_GUN = Object.fromEntries(Object.entries(LATE_URLS).filter(([n]) => n !== 'sprint'));
+const LOOP_URLS_GUN = Object.fromEntries(Object.entries(LOOP_URLS).filter(([n]) => n !== 'sprint'));
+/** The moves (anim.action) load in the background once the character shows. */
+const MOVE_URLS = ACTION_URLS as Record<string, string>;
 const FADE = 0.15;
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
@@ -73,8 +74,8 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   const gun = gunClips(hold, meta);
   const urls = gun ? GUN_URLS[gun] : CLIP_URLS;
   const sources = useGLTF(CLIP_NAMES.map((n) => urls[n]));
-  // split body: a rifle with an aim, in the right hand (a left-hand gun or a pistol keeps the whole-body turn)
-  const aiming = splitsBody(gun === 'rifle', hold);
+  // split body: a gun with an aim, in the right hand (a left-hand gun keeps the whole-body turn)
+  const aiming = splitsBody(gun !== null, hold);
   const { scene, clips, split } = useMemo(() => {
     const scene = clone(gltf.scene);
     scene.traverse((o) => {
@@ -94,19 +95,26 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   const group = useRef<THREE.Group>(null);
   // aiming a gun without a split body: the whole drawn body turns to the aim
   useBodyFollowsAim(group, split ? undefined : hold, meta);
-  const { actions, mixer } = useAnimations(clips, group);
-  const current = useRef<string | null>(null);
+  const { actions, mixer } = useAnimations(clips, group);  const current = useRef<string | null>(null);
   const jumps = useRef(anim.jumps);
-  // moves (anim.action: attack / hit / death …) and the sprint / swim loops, loaded after the character shows
+  // moves (anim.action: attack / hit / death …), loaded after the character shows
   const moves = useRef(newActionState());
-  const late = useRef<ClipMap>({});
   const acting = useRef(false);
-  const onLate = useCallback((c: ClipMap) => {
-    late.current = c;
-    moves.current.clips = Object.fromEntries(ACTIONS.flatMap((n) => (c[n] ? [[n, c[n]]] : [])));
-  }, []);
+  const onMoves = useCallback((c: ClipMap, done: boolean) => setMoveClips(moves.current, c, done), []);
+  // sprint / swim loops, loaded the first time their state is asked for
+  const late = useRef<ClipMap>({});
+  const [loops, setLoops] = useState(false);
+  const onLoops = useCallback((c: ClipMap) => void (late.current = c), []);
   /** The playing action of a clip: one of the first four (drei) or a late-loaded loop. */
   const actionOf = (name: string, g: THREE.Object3D) => actions[name] ?? (late.current[name] ? mixer.clipAction(late.current[name], g) : null);
+
+  // gone (or re-mounted with other clips) mid-move: don't leave the player held still
+  useEffect(
+    () => () => {
+      anim.playing = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     const jump = actions.jump;
@@ -124,6 +132,7 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
     if (acting.current || step === 'ended') current.current = null; // fade the movement clip back in after
     if (acting.current) return;
     const want = CLIP_OF[anim.state];
+    if (!loops && LATE_FALLBACK[want]) setLoops(true);
     const name = actions[want] || late.current[want] ? want : (LATE_FALLBACK[want] ?? want);
     const tookOff = anim.jumps !== jumps.current;
     jumps.current = anim.jumps;
@@ -144,7 +153,10 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   const legs = useRef<LegState | null>(null);
   const arc = useRef<AimArc>({ delta: 0 });
   const upper = useRef<string | null>(null);
-  const spineState = useRef({ base: [] as THREE.Quaternion[], set: [] as THREE.Quaternion[], corrYaw: 0, corrPitch: 0 });
+  const freshSpine = () => ({ base: [] as THREE.Quaternion[], set: [] as THREE.Quaternion[], corrYaw: 0, corrPitch: 0 });
+  const spineState = useRef(freshSpine());
+  /** Seconds left before aiming resumes after a move (its clip is still fading out). */
+  const settle = useRef(0);
   const hands = useMemo(() => {
     const grip = findHand(scene, 'Right');
     return grip ? { grip, support: findHand(scene, 'Left') } : null;
@@ -166,10 +178,17 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
       // a move or swimming plays the whole body: the upper-body clip steps aside until it ends
       if (upper.current) actions[upper.current]?.fadeOut(FADE);
       upper.current = null;
+      // the move's pose says nothing about the gun: aim again from scratch once it has faded out
+      spineState.current = freshSpine();
+      settle.current = FADE;
       return;
     }
-    const moving = anim.state === 'walk' || anim.state === 'run';
-    const up = `${moving ? anim.state : 'idle'}:up`;
+    settle.current = Math.max(0, settle.current - delta);
+    const moving = anim.state === 'walk' || anim.state === 'run' || anim.state === 'sprint';
+    // the upper body holds the gun pose of the clip the legs play; the pistol set has no walk of
+    // its own (plain walk swings the arms), so a walking pistol keeps the pistol idle arms
+    const legsClip = current.current ?? 'idle';
+    const up = `${!moving || (gun === 'pistol' && legsClip === 'walk') ? 'idle' : legsClip}:up`;
     if (up !== upper.current) {
       actions[up]?.reset().fadeIn(FADE).play();
       if (upper.current) actions[upper.current]?.fadeOut(FADE);
@@ -183,25 +202,28 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
     const to = weightedAim(aim, moveYaw, arc.current, Math.min(delta, 0.1));
     legs.current = stepLegs(legs.current ?? { yaw: moveYaw, reversed: false, turning: false }, to.yaw, moveYaw, moving, Math.min(delta, 0.1));
     g.rotation.y = Math.atan2(Math.sin(legs.current.yaw - moveYaw), Math.cos(legs.current.yaw - moveYaw));
-    const lower = actions[CLIP_OF[anim.state]];
+    const lower = current.current ? actions[current.current] : null; // the clip the movement code resolved
     if (lower) lower.timeScale = moving && legs.current.reversed ? -1 : 1;
-    if (hands && to.weight > 0) aimSpine(split!, hands, to, legs.current.yaw, spineState.current, aimBlend(to.weight));
+    if (hands && to.weight > 0 && settle.current === 0) aimSpine(split!, hands, to, legs.current.yaw, spineState.current, aimBlend(to.weight));
   }
 
   return (
     <group ref={group}>
       <primitive object={scene} />
       {hold && <HeldProp rig={scene} {...hold} aimByBody={!!split} />}
-      <LazyClips rig={gltf.scene} urls={gun ? LATE_URLS_GUN : LATE_URLS} onLoad={onLate} />
+      <LazyClips rig={gltf.scene} urls={MOVE_URLS} onLoad={onMoves} />
+      {loops && <LazyClips rig={gltf.scene} urls={gun ? LOOP_URLS_GUN : LOOP_URLS} onLoad={onLoops} />}
     </group>
   );
 }
 
 /**
  * The verse8 base character (feet at the origin, facing +z); a capsule until it loads.
- * `hold` puts a weapon / tool in its hand (models/HeldProp); a gun switches to the rifle clips,
- * a short gun to the pistol ones. Moves: set `anim.action` (game/anim.ts) — 'attack', 'punch',
- * 'kick', 'cast', 'hit' play once and clear it, 'death' stays down until set back to null.
+ * `hold` puts a weapon / tool in its hand (models/HeldProp); a gun switches idle / walk / run to
+ * the rifle clips, a short gun idle / run to the pistol ones. Moves: set `anim.action`
+ * (game/anim.ts) — every name but 'death' plays once and clears it, 'death' stays down until set
+ * back to null. Every <Character> reads the one `anim` (it is the player's body); give NPCs moves
+ * through <AnimatedModel source> instead.
  */
 export function Character({ hold }: { hold?: Hold } = {}) {
   // the weapon's info file says whether it is a gun; until it arrives, its file name does
@@ -212,7 +234,7 @@ export function Character({ hold }: { hold?: Hold } = {}) {
       {/* other clips = a fresh mixer, so the playing-clip ref starts over. Only the clip set
           re-mounts: rifle, pistol or plain, split (rifle + aim + right hand) or whole — an `aim`
           on a sword, or a left-hand gun's, changes nothing here */}
-      <Model key={`${gun ?? 'plain'}|${splitsBody(gun === 'rifle', hold) ? 'split' : 'whole'}`} hold={hold} meta={meta} />
+      <Model key={`${gun ?? 'plain'}|${splitsBody(gun !== null, hold) ? 'split' : 'whole'}`} hold={hold} meta={meta} />
     </Suspense>
   );
 }

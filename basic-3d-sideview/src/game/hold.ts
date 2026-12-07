@@ -192,6 +192,21 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** World yaw of a direction (0 = +z, π/2 = +x), the convention of `Aim.yaw`. */
 export const yawOf = (x: number, z: number) => Math.atan2(x, z);
 
+/** A gun this long (m) or shorter plays the pistol clips. Library pistols' info files say 0.2. */
+export const PISTOL_MAX_M = 0.4;
+const SHORT_GUN = /pistol|revolver|handgun/i;
+
+/**
+ * The gun clip set for a held item: null unless it is a gun (or `clips` is false); 'pistol' when
+ * its real length (`lengthM` — the override's, else the info file's) is PISTOL_MAX_M or less, or
+ * with no length known when the file name says pistol / revolver / handgun; else 'rifle'.
+ */
+export function gunClipSet(kind: GripKind, lengthM: number | undefined, url: string, clips = true): 'rifle' | 'pistol' | null {
+  if (!clips || kind !== 'gun') return null;
+  const short = lengthM !== undefined && Number.isFinite(lengthM) ? lengthM <= PISTOL_MAX_M : SHORT_GUN.test(url);
+  return short ? 'pistol' : 'rifle';
+}
+
 /** Turns `dir` about world up so it is at most `max` from `body` horizontally (pitch kept). */
 export function clampYaw(dir: THREE.Vector3, body: THREE.Vector3, max = MAX_BARREL_YAW) {
   const h = Math.hypot(dir.x, dir.z);

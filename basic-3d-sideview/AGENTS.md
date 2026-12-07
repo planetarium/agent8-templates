@@ -42,13 +42,7 @@ Read this, then `PROJECT/Structure.md`, before changing code.
   their physics. Leave the player controller (`src/game/player.ts`) as it is.
 - Register asset URLs in `src/assets.json`; load models with drei `useGLTF`
   inside `<Suspense>`.
-- Combat moves are built in: set `anim.action` (`src/game/anim.ts`) to
-  'attack' | 'punch' | 'punch2' | 'kick' | 'kick2' | 'kick3' | 'cast' |
-  'hit' | 'dance' | 'death' — the player plays it once, stands still
-  meanwhile and goes back to moving (it sets `anim.action` back to null;
-  'death' stays down until you do). Enemies: the same on the `source`
-  object of `<AnimatedModel>`. A gun in `hold` switches idle / run to the
-  rifle or pistol clips by itself.
+- Combat: set `anim.action` (player) / `source.action` (`<AnimatedModel>`) to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null.
 
 ## Commands
 

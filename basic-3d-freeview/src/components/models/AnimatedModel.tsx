@@ -5,8 +5,8 @@ import { useAnimations, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import assets from '../../assets.json';
-import { newActionState, stepAction, type ActionState } from '../../game/actions';
-import { ACTIONS, retarget, type Acting, type ActionName, type AnimState } from '../../game/anim';
+import { newActionState, pickMoveClip, setMoveClips, stepAction } from '../../game/actions';
+import { ACTIONS, retarget, type Acting, type AnimState } from '../../game/anim';
 import { fitModel } from '../../game/fitModel';
 import { clipGroundOffsets } from '../../game/groundClips';
 import type { AssetMeta } from '../../game/assetMeta';
@@ -39,20 +39,6 @@ function pickClip(names: string[], want: AnimState) {
   return find(want) ?? faster ?? find('idle') ?? names[0];
 }
 
-/** Words that name a move in a model's own clip names ("Sword_Attack", "HitReact", "Death"). */
-const MOVE_WORDS: Record<ActionName, RegExp> = {
-  attack: /attack|slash|swing/i,
-  punch: /punch/i,
-  punch2: /punch/i,
-  kick: /kick/i,
-  kick2: /kick/i,
-  kick3: /kick/i,
-  cast: /cast|spell/i,
-  hit: /hit|damage|hurt/i,
-  dance: /dance/i,
-  death: /death|die|dead/i,
-};
-
 type Source = { state: AnimState } & Acting;
 
 function Model({ url, height, source, hold, meta }: { url: string; height: number; source?: Source; hold?: Hold; meta: AssetMeta | null }) {
@@ -77,15 +63,15 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
     }
     // Moves (source.action): the model's own clip named for it, else — on a mixamorig rig — the
     // template's clip (src/assets.json `anims/<move>`), loaded after the model shows.
-    const ownMoves: ActionState['clips'] = {};
+    // A model with neither gets no such move: asking for it is dropped at once (game/actions.ts).
+    const ownMoves: ClipMap = {};
+    const own = gltf.animations.map((a) => a.name);
     for (const n of ACTIONS) {
-      const c = gltf.animations.find((a) => MOVE_WORDS[n].test(a.name));
-      if (c) ownMoves[n] = c;
+      const pick = pickMoveClip(own, n);
+      if (pick) ownMoves[n] = gltf.animations[own.indexOf(pick)];
     }
     const borrow: Record<string, string> = {};
     if (scene.getObjectByName('mixamorigHips')) for (const n of ACTIONS) if (!ownMoves[n] && ACTION_URLS[n]) borrow[n] = ACTION_URLS[n];
-    const extra = Object.values(ownMoves).filter((c) => !clips.includes(c));
-    if (extra.length) clips = [...clips, ...extra];
     // fitModel sizes the model (unit) and stands its bind pose on y = 0 (lift). A clip can sit
     // lower or higher than the bind pose (a borrowed clip straightens bent legs), so each clip
     // this model can play is posed off screen once (per URL) and gets its own ground offset.
@@ -94,7 +80,7 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
     let ground = GROUND.get(key);
     if (!ground) {
       const names = clips.map((c) => c.name);
-      const playable = new Set([...STATES.map((s) => pickClip(names, s)), ...Object.values(ownMoves).map((c) => c.name)]);
+      const playable = new Set(STATES.map((s) => pickClip(names, s)));
       ground = clipGroundOffsets(
         scene,
         clips.filter((c) => playable.has(c.name)),
@@ -107,15 +93,15 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
   const group = useRef<THREE.Group>(null);
   useBodyFollowsAim(group, hold, meta); // aiming a gun: the drawn body turns to the aim
   const { actions, names, mixer } = useAnimations(clips, group);
-  const moves = useRef<ActionState>({ ...newActionState(), clips: { ...ownMoves } });
+  const moves = useRef(newActionState());
   const onMoves = useCallback(
-    (loaded: ClipMap) => {
-      const add = Object.values(loaded).filter((c) => ground[c.name] === undefined);
-      // each borrowed move stands on its own lowest point too (posed off screen, pose put back)
-      if (add.length) Object.assign(ground, clipGroundOffsets(scene, add));
-      moves.current.clips = { ...loaded, ...ownMoves };
+    (loaded: ClipMap, done: boolean) => {
+      setMoveClips(moves.current, { ...loaded, ...ownMoves }, done);
+      // each move stands on its own lowest point too, measured on an unplayed copy of the model
+      const add = Object.values(moves.current.clips).filter((c) => ground[c.name] === undefined);
+      if (add.length) Object.assign(ground, clipGroundOffsets(clone(gltf.scene), add));
     },
-    [ground, scene, ownMoves],
+    [ground, gltf, ownMoves],
   );
   const current = useRef('');
   // lift eases from the old clip's ground offset to the new one's over the cross-fade
@@ -156,8 +142,8 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
  * An animated character / creature model for enemies and NPCs (URL from src/assets.json):
  * feet at the origin, `height` m tall, facing its own +z. Plays the clip matching
  * `source.state` (idle / walk / run — e.g. a navigator mover's `anim`). Moves: set
- * `source.action` on that same object (game/anim.ts `Acting`) — 'attack', 'punch', 'kick',
- * 'cast', 'hit' play once and clear it, 'death' stays down until set back to null.
+ * `source.action` on that same object (game/anim.ts `Acting`) — every name but 'death' plays once
+ * and clears it, 'death' stays down until set back to null.
  */
 export function AnimatedModel({
   url,
@@ -168,7 +154,10 @@ export function AnimatedModel({
 }: {
   url: string;
   height: number;
-  /** Keep one object per model and mutate it (a new object each render drops a pending move). */
+  /**
+   * Keep one object per model (useRef / useMemo) and mutate it. A new object each render brings a
+   * finished move back (the model cleared the old object) or loses one just set.
+   */
   source?: Source;
   /** A weapon / tool in its hand (models/HeldProp); a gun switches borrowed clips to the rifle set, a short gun to the pistol set. */
   hold?: Hold;

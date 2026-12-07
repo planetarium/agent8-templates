@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import type { Grip } from './grip';
-import { aimWeight, clampYaw, findHand, followAim, gripFrame, holdInHand, MAX_BARREL_YAW, type HandFit, type Muzzle, type Side } from './hold';
+import { aimWeight, clampYaw, findHand, followAim, gripFrame, gunClipSet, holdInHand, MAX_BARREL_YAW, PISTOL_MAX_M, type HandFit, type Muzzle, type Side } from './hold';
 import fixture from './hold.fixture.json';
 
 type RigOpts = { fingers?: 'all' | 'thumb-index' | 'none'; hands?: boolean; names?: 'mixamo' | 'claythis'; scale?: number };
@@ -519,5 +519,21 @@ describe('an aim that is not a number is no aim', () => {
     for (let i = 0; i < 3; i++) scene.updateMatrixWorld(true);
     expect(held.holder.visible).toBe(true);
     expect(held.holder.matrixWorld.elements.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('gunClipSet (which gun clips a held item plays)', () => {
+  const U = 'https://example.com/w/';
+  test.each([
+    ['gun', PISTOL_MAX_M, `${U}ak.glb`, true, 'pistol'], // the boundary itself is a pistol
+    ['gun', PISTOL_MAX_M + 0.01, `${U}pistol.glb`, true, 'rifle'], // a known length wins over the file name
+    ['gun', 0.2, `${U}x.glb`, true, 'pistol'],
+    ['gun', undefined, `${U}revolver.glb`, true, 'pistol'], // no length: the file name decides
+    ['gun', undefined, `${U}ak.glb`, true, 'rifle'],
+    ['gun', Number.NaN, `${U}handgun.glb`, true, 'pistol'], // a length that is not a number counts as none
+    ['gun', 0.2, `${U}x.glb`, false, null], // rifleClips: false
+    ['blade', 0.3, `${U}pistol.glb`, true, null], // not a gun
+  ] as const)('%s %p %s clips=%p → %p', (kind, len, url, clips, want) => {
+    expect(gunClipSet(kind, len, url, clips)).toBe(want);
   });
 });
