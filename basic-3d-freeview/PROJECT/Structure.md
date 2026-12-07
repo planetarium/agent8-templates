@@ -36,7 +36,7 @@ enabled), a hint label, and `MobileControls`. Binds the keyboard.
 - `imports.test.ts` — `bun test` that `config.ts` stays a leaf (loads no game
   module or package), so a `world.ts` that imports `config` and reads
   `PLAYER` at load works.
-- `anim.ts` — shared animation state and `retarget()` for mixamo clip GLBs; the movement states (idle, walk, run, sprint, jump, fall, swim) and the one-shot moves (`anim.action` / `source.action`: attack, punch, punch2, kick, kick2, kick3, cast, hit, dance, death — `actions.ts` plays them, `models/LazyClips.tsx` loads attack / hit / death after the model shows and the rest the first time they are asked for — a request is dropped if its clip takes longer than MOVE_WAIT).
+- `anim.ts` — shared animation state and `retarget()` for mixamo clip GLBs; the movement states (idle, walk, run, sprint, jump, fall, swim) and the one-shot moves (`anim.action` / `source.action`: attack, punch, punch2, kick, kick2, kick3, cast, hit, dance, death — `actions.ts` plays them, `models/LazyClips.tsx` loads all of them after the model shows — a request waits up to MOVE_WAIT for its clip).
 - `state.ts` — the shared `player` and camera `rig` (yaw, pitch, wanted
   distance, current reach, last drag time, movement latch).
 

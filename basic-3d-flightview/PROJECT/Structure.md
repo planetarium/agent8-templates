@@ -28,7 +28,7 @@ Binds the keyboard.
 - `input.ts` — keyboard set, joystick, touch throttle / fire; `readFlight()`
   turns them into a `FlightInput`, `wantsFire()`.
 - `state.ts` — the shared `plane` and `gun`.
-- `anim.ts` — `AnimState` and `retarget()` for mixamo clip GLBs and the one-shot move names (`source.action`: attack, punch, punch2, kick, kick2, kick3, cast, hit, dance, death — `actions.ts` plays them, `models/LazyClips.tsx` loads attack / hit / death after the model shows and the rest the first time they are asked for — a request is dropped if its clip takes longer than MOVE_WAIT), used by
+- `anim.ts` — `AnimState` and `retarget()` for mixamo clip GLBs and the one-shot move names (`source.action`: attack, punch, punch2, kick, kick2, kick3, cast, hit, dance, death — `actions.ts` plays them, `models/LazyClips.tsx` loads all of them after the model shows — a request waits up to MOVE_WAIT for its clip), used by
   `components/models/AnimatedModel.tsx` (see "Model parts").
 
 ## `src/components/`

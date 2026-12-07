@@ -1,5 +1,5 @@
 // Shared by every R3F template — import it, don't rewrite it.
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useAnimations, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
@@ -10,7 +10,7 @@ import { ACTIONS, retarget, type Acting, type ActionName, type AnimState } from 
 import { fitModel } from '../../game/fitModel';
 import { clipGroundOffsets } from '../../game/groundClips';
 import type { AssetMeta } from '../../game/assetMeta';
-import { ACTION_URLS, EARLY_MOVES, LazyClips, type ClipMap } from './LazyClips';
+import { ACTION_URLS, LazyClips, type ClipMap } from './LazyClips';
 import { HeldProp, gunClips, useAssetMetaWhenRead, useBodyFollowsAim, type Hold } from './HeldProp';
 
 // The template's shared mixamo clips (src/assets.json `animations`): any model on the
@@ -62,9 +62,9 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
       });
     }
     // Moves (source.action): the model's own clip named for it, else — on a mixamorig rig — the
-    // template's clip (src/assets.json `anims/<move>`): attack / hit / death load after the model
-    // shows, the rest the first time they are asked for (a request is dropped if its clip takes
-    // longer than MOVE_WAIT). A model with neither gets no such move: asking for it is dropped at once.
+    // template's clip (src/assets.json `anims/<move>`), all loaded after the model shows (a request
+    // waits up to MOVE_WAIT for its clip). A model with neither gets no such move: asking for it is
+    // dropped at once.
     const ownMoves: ClipMap = {};
     const own = gltf.animations.map((a) => a.name);
     for (const n of ACTIONS) {
@@ -97,9 +97,7 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
   useBodyFollowsAim(group, hold, meta, paused); // aiming a gun: the drawn body turns to the aim (not during a move)
   const { actions, names, mixer } = useAnimations(clips, group);
   const moves = useRef<ActionState | null>(null);
-  // borrowed moves: attack / hit / death load once the model shows, any other when first asked for
-  const [wanted, setWanted] = useState<ReadonlySet<string>>(() => new Set(EARLY_MOVES));
-  const borrowUrls = useMemo(() => Object.fromEntries(Object.entries(borrow).filter(([n]) => wanted.has(n))), [borrow, wanted]);
+  // borrowed moves: all load once the model shows (only with a source — without one no move can be asked for)
   /** Moves whose clip is final from the start: the model's own, and those it cannot borrow. */
   const fixed = useMemo(() => ACTIONS.filter((n) => !borrow[n]), [borrow]);
   const onMoves = useCallback(
@@ -129,8 +127,6 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
     const g = group.current;
     if (!g) return;
     // a move (source.action) over everything else; otherwise the clip for source.state
-    const ask = source?.action;
-    if (ask && borrow[ask] && !wanted.has(ask)) setWanted(new Set([...wanted, ask])); // first time: load it
     const step = source ? stepAction(moves.current!, source, mixer, g, actions[current.current] ?? null, FADE) : 'none';
     acting.current = step === 'start' || step === 'playing';
     const playing = acting.current;
@@ -155,7 +151,7 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
       <primitive object={scene} />
       {hold && <HeldProp rig={scene} {...hold} paused={paused} />}
       {/* no source, no moves can be asked for: load nothing */}
-      {source && <LazyClips rig={gltf.scene} urls={borrowUrls} pinTravel onLoad={onMoves} />}
+      {source && <LazyClips rig={gltf.scene} urls={borrow} pinTravel onLoad={onMoves} />}
     </group>
   );
 }

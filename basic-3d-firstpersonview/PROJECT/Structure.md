@@ -30,7 +30,7 @@ keyboard.
 - `imports.test.ts` — `bun test` that `config.ts` stays a leaf (loads no game
   module or package), so a `world.ts` that imports `config` and reads
   `PLAYER` at load works.
-- `anim.ts` — animation state and `retarget()` for mixamo clip GLBs; the movement states and the one-shot moves (`source.action` on `<AnimatedModel>` — give NPCs moves there, since every `<Character>` reads the one global `anim`: attack, punch, punch2, kick, kick2, kick3, cast, hit, dance, death — `actions.ts` plays them, `models/LazyClips.tsx` loads attack / hit / death after the model shows and the rest the first time they are asked for — a request is dropped if its clip takes longer than MOVE_WAIT) (used by
+- `anim.ts` — animation state and `retarget()` for mixamo clip GLBs; the movement states and the one-shot moves (`source.action` on `<AnimatedModel>` — give NPCs moves there, since every `<Character>` reads the one global `anim`: attack, punch, punch2, kick, kick2, kick3, cast, hit, dance, death — `actions.ts` plays them, `models/LazyClips.tsx` loads all of them after the model shows — a request waits up to MOVE_WAIT for its clip) (used by
   `Character.tsx`; the local player does not animate).
 - `state.ts` — the shared `player` and look `rig` (yaw, pitch).
 

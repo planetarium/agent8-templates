@@ -102,6 +102,35 @@ describe('stepAction', () => {
     expect(s.action!.getClip().name).toBe('move:death');
   });
 
+  test('a death still waiting for its clip lets go for null (the game revives before it shows)', () => {
+    const { root, mixer, clip, idle } = rig();
+    const s = newActionState();
+    const src: Acting = { action: 'death' };
+    run(mixer, 0.3, () => stepAction(s, src, mixer, root, idle, FADE));
+    src.action = null;
+    expect(stepAction(s, src, mixer, root, idle, FADE)).toBe('none');
+    setMoveClips(s, { death: clip('death'), hit: clip('hit') }, ACTIONS); // the clip arrives late
+    expect(stepAction(s, src, mixer, root, idle, FADE)).toBe('none'); // no stale death
+    src.action = 'hit'; // and other moves play again
+    expect(stepAction(s, src, mixer, root, idle, FADE)).toBe('start');
+  });
+
+  test('a request with no clip coming while a move plays is set back to that move, which plays on', () => {
+    const { root, mixer, clip, idle } = rig();
+    const s = loaded({ punch: clip('punch') }); // every clip final: cast has none
+    const src: Acting = { action: 'punch' };
+    stepAction(s, src, mixer, root, idle, FADE);
+    run(mixer, 0.2, () => stepAction(s, src, mixer, root, null, FADE));
+    const punch = s.action!;
+    const t = punch.time;
+    src.action = 'cast';
+    expect(stepAction(s, src, mixer, root, null, FADE)).toBe('playing');
+    expect(src.action as string | null | undefined).toBe('punch'); // back to the move on screen, not null
+    expect(s.action).toBe(punch);
+    run(mixer, 0.1, () => stepAction(s, src, mixer, root, null, FADE));
+    expect(punch.time).toBeGreaterThan(t); // still playing, not restarted
+  });
+
   test('death ignores other moves (a hit on the dead stays dead)', () => {
     const { root, mixer, clip, idle } = rig();
     const s = loaded({ death: clip('death'), hit: clip('hit') });
@@ -463,37 +492,18 @@ describe('assets.json', () => {
     'swim',
     'walk',
   ];
-  /** Which library file each key the code reads plays. */
-  const FILE: Record<string, string> = {
-    idle: 'idle-00',
-    walk: 'walk',
-    run: 'run-medium',
-    sprint: 'run-fast',
-    jump: 'jump',
-    swim: 'swim',
-    'rifle-idle': 'rifle-idle',
-    'rifle-walk': 'rifle-walk',
-    'rifle-run': 'rifle-run',
-    'pistol-idle': 'pistol-idle',
-    'pistol-run': 'pistol-run',
-    attack: 'melee-attack',
-    punch: 'punch-00',
-    punch2: 'punch-01',
-    kick: 'kick-00',
-    kick2: 'kick-01',
-    kick3: 'kick-02',
-    cast: 'cast',
-    hit: 'hit-to-body',
-    dance: 'dance-wave',
-    death: 'death-backward',
-  };
+  /** The keys the code reads besides the moves (Character / AnimatedModel clip sets). */
+  const READ = ['idle', 'walk', 'run', 'sprint', 'jump', 'swim', 'rifle-idle', 'rifle-walk', 'rifle-run', 'pistol-idle', 'pistol-run'];
 
-  test('every move and every clip the code reads points at its library file on the CDN', () => {
+  // which clip a key plays is the game's choice (put another library URL on anims/<name>), so
+  // only that the key is there and points at a library clip is checked
+  test('every move and every clip the code reads has an anims/ entry pointing at a library clip', () => {
     const anims = assets.animations as Record<string, { url?: string } | undefined>;
-    for (const n of ACTIONS) expect(FILE[n], `ACTIONS has ${n}`).toBeDefined();
-    for (const [key, file] of Object.entries(FILE)) {
-      expect(LIBRARY).toContain(file);
-      expect(anims[`anims/${key}`]?.url, `anims/${key}`).toBe(`${CDN}${file}.glb`);
+    for (const key of [...ACTIONS, ...READ]) {
+      const url = anims[`anims/${key}`]?.url;
+      expect(url, `anims/${key}`).toBeDefined();
+      expect(url!.startsWith(CDN), `anims/${key}`).toBe(true);
+      expect(LIBRARY, `anims/${key}`).toContain(url!.slice(CDN.length).replace(/\.glb$/, ''));
     }
   });
 

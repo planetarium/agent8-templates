@@ -16,8 +16,6 @@ const ANIMS: Record<string, { url: string } | undefined> = assets.animations;
 export const animUrl = (name: string) => ANIMS[`anims/${name}`]?.url;
 /** Move clip URL per name: change `anims/<name>` in src/assets.json to use another clip. */
 export const ACTION_URLS: Partial<Record<ActionName, string>> = Object.fromEntries(ACTIONS.flatMap((n) => (animUrl(n) ? [[n, animUrl(n)]] : [])));
-/** Moves loaded as soon as a model shows; any other loads the first time it is asked for. */
-export const EARLY_MOVES: readonly ActionName[] = ['attack', 'hit', 'death'];
 
 /** One clip's boundary: a failed load loses only this clip, and is forgotten so a later mount retries. */
 class Quiet extends Component<{ url: string; onFail: () => void; children: ReactNode }, { failed: boolean }> {
@@ -58,7 +56,7 @@ function Loader(props: { rig: THREE.Object3D; name: string; url: string; pin: bo
 /**
  * Render inside a mixamorig model: loads `urls` (clip name → GLB URL), each on its own, after the
  * model is up, and calls `onLoad(clips, settled)` with those retargeted onto `rig` so far and the
- * names whose clip is final (loaded or failed). `urls` may grow (a move asked for the first time);
+ * names whose clip is final (loaded or failed). `urls` may grow (a loop asked for the first time);
  * clips already in are kept. Pass the model's unplayed scene as `rig` (the useGLTF original, not
  * the drawn clone, which is mid-animation). `pinTravel`: clips that walk the body away keep the
  * hips over their rest spot (moves). A clip that fails to load is just missing; the game goes on.
