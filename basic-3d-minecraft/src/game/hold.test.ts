@@ -6,7 +6,21 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import type { Grip } from './grip';
-import { aimWeight, clampYaw, findHand, followAim, gripFrame, holdInHand, MAX_BARREL_YAW, type HandFit, type Muzzle, type Side } from './hold';
+import {
+  aimWeight,
+  clampYaw,
+  findHand,
+  followAim,
+  gripFrame,
+  gunClipSet,
+  holdGunClips,
+  holdInHand,
+  MAX_BARREL_YAW,
+  PISTOL_MAX_M,
+  type HandFit,
+  type Muzzle,
+  type Side,
+} from './hold';
 import fixture from './hold.fixture.json';
 
 type RigOpts = { fingers?: 'all' | 'thumb-index' | 'none'; hands?: boolean; names?: 'mixamo' | 'claythis'; scale?: number };
@@ -519,5 +533,49 @@ describe('an aim that is not a number is no aim', () => {
     for (let i = 0; i < 3; i++) scene.updateMatrixWorld(true);
     expect(held.holder.visible).toBe(true);
     expect(held.holder.matrixWorld.elements.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('gunClipSet (which gun clips a held item plays)', () => {
+  const U = 'https://example.com/w/';
+  test.each([
+    ['gun', PISTOL_MAX_M, `${U}ak.glb`, true, 'pistol'], // the boundary itself is a pistol
+    ['gun', PISTOL_MAX_M + 0.01, `${U}pistol.glb`, true, 'rifle'], // a known length wins over the file name
+    ['gun', 0.2, `${U}x.glb`, true, 'pistol'],
+    ['gun', undefined, `${U}revolver.glb`, true, 'pistol'], // no length: the file name decides
+    ['gun', undefined, `${U}ak.glb`, true, 'rifle'],
+    ['gun', Number.NaN, `${U}handgun.glb`, true, 'pistol'], // a length that is not a number counts as none
+    ['gun', undefined, 'https://example.com/pistols/ak.glb', true, 'rifle'], // only the file name counts, not the folder
+    ['gun', undefined, 'https://example.com/w/Glock%20Pistol.glb?v=2', true, 'pistol'],
+    ['gun', undefined, 'https://x/w/ak.glb?from=pistol', true, 'rifle'], // the query is not the file name
+    ['gun', undefined, 'https://x/w/hand%67un.glb', true, 'pistol'], // decoded: handgun
+    ['gun', undefined, 'https://x/w/%E0%A4%A.glb', true, 'rifle'], // broken encoding: kept as it is, no throw
+    ['gun', 0, 'https://x/w/ak.glb', true, 'rifle'], // a length of 0 is no length (not "short")
+    ['gun', -0.2, 'https://x/w/ak.glb', true, 'rifle'],
+    ['gun', 0.2, `${U}x.glb`, false, null], // rifleClips: false
+    ['blade', 0.3, `${U}pistol.glb`, true, null], // not a gun
+  ] as const)('%s %p %s clips=%p → %p', (kind, len, url, clips, want) => {
+    expect(gunClipSet(kind, len, url, clips)).toBe(want);
+  });
+});
+
+describe('holdGunClips (the gun clips a whole hold plays)', () => {
+  const PISTOL = 'https://x/w/pistol.glb';
+  const AK = 'https://x/w/ak.glb';
+  test.each([
+    ['valid override beats the info file', { url: AK, override: { lengthM: 0.3 } }, 0.9, 'pistol'],
+    ['valid override beats the file name', { url: PISTOL, override: { lengthM: 0.9 } }, undefined, 'rifle'],
+    ['override 0 → info file', { url: AK, override: { lengthM: 0 } }, 0.2, 'pistol'],
+    ['override 25 m (not a real length) → info file', { url: PISTOL, override: { lengthM: 25 } }, 0.9, 'rifle'],
+    ['override NaN → info file', { url: AK, override: { lengthM: Number.NaN } }, 0.2, 'pistol'],
+    ['invalid override, no info file → file name', { url: PISTOL, override: { lengthM: 25 } }, undefined, 'pistol'],
+    ['no override → info file', { url: PISTOL }, 0.9, 'rifle'],
+    ['rifleClips: false', { url: PISTOL, rifleClips: false }, 0.2, null],
+  ] as const)('%s', (_, hold, metaLen, want) => {
+    expect(holdGunClips(hold, 'gun', metaLen)).toBe(want);
+  });
+  test('no hold, or not a gun → none', () => {
+    expect(holdGunClips(undefined, 'gun', 0.2)).toBeNull();
+    expect(holdGunClips({ url: PISTOL }, 'blade', 0.2)).toBeNull();
   });
 });

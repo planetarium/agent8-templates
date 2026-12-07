@@ -11,7 +11,7 @@
   mines, right-click places, 1 / 2 / 3 pick grass / dirt / stone
 - Walk / run / jump with coyote time and input buffer on the blocks;
   1-block steps need a jump; world edge is a wall (tested)
-- verse8 base character with retargeted mixamo clips, idle/walk/run/jump/fall
+- verse8 base character with retargeted mixamo clips: states idle/walk/run/sprint/jump/fall/swim, moves set through `anim.action` (player) / `source.action` (`<AnimatedModel>`): attack, punch, kick, cast, hit, death …; rifle (idle/walk/run) and pistol (idle/run) clips while holding a gun
 - 3rd-person orbit camera ('wide' preset; follow / shoulder one line away)
   that stays out of the blocks, springs back, and swings behind the motion
 - Touch: joystick, MINE / PLACE / JUMP, block bar

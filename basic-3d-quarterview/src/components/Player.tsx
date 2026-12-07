@@ -31,6 +31,12 @@ export function Player() {
 
   useFrame((_, delta) => {
     moveAxis(axis);
+    // a move on screen (anim.playing: attack, hit, death …) holds the player still until it ends;
+    // a death holds even while its clip is still loading
+    if (anim.playing || anim.action === 'death') {
+      axis.x = axis.y = 0;
+      input.jumpPressedAt = -Infinity;
+    }
     // world axes: up = −z, right = +x (the camera never rotates); walk unless running
     const len = Math.hypot(axis.x, axis.y);
     const k = len > 0 ? (wantsRun() ? 1 : PLAYER.walkSpeed / PLAYER.runSpeed) / len : 0;

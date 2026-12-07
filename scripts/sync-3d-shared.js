@@ -66,8 +66,13 @@ const CONTROLLER = [
 // Putting models in: fitModel (metre size, feet on y = 0), static props and
 // rigged enemies / NPCs. Every template, but no scene imports them (agents
 // add them per game; unused, they stay out of the bundle). AnimatedModel
-// borrows clips through anim.ts retarget and the src/assets.json
-// `animations` idle / walk / run, so those come along; groundClips stands
+// borrows clips through anim.ts retarget from src/assets.json `animations`
+// (anims/idle / walk / run, rifle-*, pistol-idle / pistol-run and the moves
+// anims/<ActionName>; Character also reads jump / sprint / swim). assets.json
+// is copied only to the character views (CHARACTER below): basic-3d,
+// basic-3d-flightview and basic-3d-minecraft keep their own and must list the
+// same anims/ keys by hand — actions.test.ts (copied everywhere) fails when one
+// is missing. groundClips stands
 // each playable clip on the ground. retarget.test.ts (with its trimmed-rig
 // fixture) checks that retargeted feet stay on the ground. HeldProp puts a
 // weapon in a hand (AnimatedModel and Character render it for `hold`):
@@ -92,6 +97,11 @@ const MODELS = [
   'src/components/models/Props.tsx',
   'src/components/models/AnimatedModel.tsx',
   'src/components/models/HeldProp.tsx',
+  // Moves (attack / hit / death …) over the movement clips: actions.ts plays them,
+  // LazyClips loads the `anims/<move>` clips (and Character's sprint / swim) in the background
+  'src/game/actions.ts',
+  'src/game/actions.test.ts',
+  'src/components/models/LazyClips.tsx',
 ];
 
 // Character views on the box / ramp / height-field stage: the controller plus

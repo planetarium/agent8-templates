@@ -50,6 +50,7 @@ Read this, then `PROJECT/Structure.md`, before changing code.
   asset's info file on its own — don't copy search-result grip values into
   `src/assets.json` or code. Only to change how this game holds it:
   `hold={{ url, override }}`. Don't parent weapons to bones yourself.
+- Combat: set `anim.action` (player) / `source.action` (`<AnimatedModel>`) to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null (give the next move from the next frame on). The player can't move or jump while a move plays (`anim.playing`); a move with no clip (load failed, or the model has none) is dropped, so keep your own dead flag.
 
 ## Commands
 

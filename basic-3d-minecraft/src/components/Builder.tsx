@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BUILDER, CAMERA, PLAYER } from '../config';
+import { anim } from '../game/anim';
 import { builder, player, world } from '../game/state';
 import { AIR, DIRT, GRASS, STONE, blockHitsPlayer, chunksTouching, inWorld, raycast, setBlock, type Block } from '../game/voxel';
 
@@ -19,17 +20,20 @@ function edit(x: number, y: number, z: number, b: Block) {
   return true;
 }
 
+/** While a move is on screen (anim.playing), or a death is asked for (anim.action === 'death'), the player can't mine or place. */
+const busy = () => !!anim.playing || anim.action === 'death';
+
 /** Remove the block under the crosshair. The bottom layer (y = 0) cannot be mined, so the world has no holes. */
 export function mineTarget() {
   const t = builder.target;
-  if (!t || t.block[1] === 0) return false;
+  if (!t || t.block[1] === 0 || busy()) return false;
   return edit(t.block[0], t.block[1], t.block[2], AIR);
 }
 
 /** Put the selected block against the face under the crosshair, unless it would bury the player. */
 export function placeAtTarget() {
   const t = builder.target;
-  if (!t) return false;
+  if (!t || busy()) return false;
   const [x, y, z] = [t.block[0] + t.normal[0], t.block[1] + t.normal[1], t.block[2] + t.normal[2]];
   if (!inWorld(world, x, y, z) || blockHitsPlayer(x, y, z, player.pos, PLAYER.radius, PLAYER.height)) return false;
   return edit(x, y, z, builder.selected);
