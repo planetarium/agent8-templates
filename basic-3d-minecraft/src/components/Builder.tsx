@@ -20,7 +20,7 @@ function edit(x: number, y: number, z: number, b: Block) {
   return true;
 }
 
-/** While a move plays (a punch, a death — anim.playing / anim.action), the player can't mine or place. */
+/** While a move is on screen (anim.playing), or a death is asked for (anim.action === 'death'), the player can't mine or place. */
 const busy = () => !!anim.playing || anim.action === 'death';
 
 /** Remove the block under the crosshair. The bottom layer (y = 0) cannot be mined, so the world has no holes. */

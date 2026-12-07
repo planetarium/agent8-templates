@@ -67,9 +67,13 @@ const MOVE_WORDS: Record<ActionName, readonly string[]> = {
 const NTH: Partial<Record<ActionName, number>> = { punch2: 1, kick2: 1, kick3: 2 };
 /** A clip with one of these words loops (it is a movement state, not a move). */
 const LOOP_WORDS = ['idle', 'walk', 'run', 'pose', 'tpose'];
-const ENDINGS = ['', 's', 'es', 'ed', 'd', 'ing', 'ning'];
-/** "attacking" / "attacks" / "attacked" count as "attack". */
-const sameWord = (word: string, stem: string) => word.startsWith(stem) && ENDINGS.includes(word.slice(stem.length));
+const ENDINGS = ['', 's', 'es', 'ed', 'd', 'ing'];
+/** "attacking" / "attacks" / "attacked" count as "attack", and "hitting" / "running" (last letter doubled) as "hit" / "run". */
+function sameWord(word: string, stem: string) {
+  if (!word.startsWith(stem)) return false;
+  const rest = word.slice(stem.length);
+  return ENDINGS.includes(rest) || (rest[0] === stem[stem.length - 1] && (rest.slice(1) === 'ing' || rest.slice(1) === 'ed'));
+}
 
 /** "Sword_AttackFast" → ['sword', 'attack', 'fast'], "Death01" → ['death', '01']: split on _ | - . space, camelCase and letter / digit. */
 export const clipWords = (name: string) =>
@@ -108,7 +112,7 @@ export type ActionStep = 'none' | 'start' | 'playing' | 'ended';
 /**
  * One frame of a model's moves, before its movement clip is picked. `src.action` is what the game
  * asks for; it is set back to null when a move ends. A held move (death) stays until the game sets
- * null — other names are ignored meanwhile. A move whose clip is not there is dropped (set back to
+ * null — other names are ignored meanwhile, also while it waits for its clip. A move whose clip is not there is dropped (set back to
  * the move still playing, or null) once its clip is final, or after MOVE_WAIT of waiting — death
  * only for a final missing clip. `src.playing` is the move on screen; `src.resume` its name and
  * time, so a model mounted again mid-move (other clips) carries on from there (death: down at
@@ -125,7 +129,13 @@ export function stepAction(
 ): ActionStep {
   const step = advance(s, src, mixer, root, base, fade);
   src.playing = s.name;
-  if (s.name && s.action) src.resume = { name: s.name, time: s.action.time };
+  if (s.name && s.action) {
+    // one object per model, updated in place (a dead body would otherwise allocate every frame)
+    if (src.resume) {
+      src.resume.name = s.name;
+      src.resume.time = s.action.time;
+    } else src.resume = { name: s.name, time: s.action.time };
+  }
   // nothing on screen: keep the carry-over only while that move is still asked for (a re-mounted
   // model waiting for its clips)
   else if (src.resume && src.action !== src.resume.name) src.resume = null;
@@ -134,8 +144,9 @@ export function stepAction(
 
 function advance(s: ActionState, src: Acting, mixer: THREE.AnimationMixer, root: THREE.Object3D, base: THREE.AnimationAction | null, fade: number): ActionStep {
   let want = src.action ?? null;
-  // death only lets go for null
-  if (s.name && HOLDS.has(s.name) && want !== null && want !== s.name) want = src.action = s.name;
+  // death only lets go for null — on screen, or still waiting for its clip
+  const held = s.name && HOLDS.has(s.name) ? s.name : s.waitFor && HOLDS.has(s.waitFor) ? s.waitFor : null;
+  if (held && want !== null && want !== held) want = src.action = held;
   if (want && want !== s.name && !s.clips[want]) {
     if (s.waitFor !== want) {
       s.waitFor = want;

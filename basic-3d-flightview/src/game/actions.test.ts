@@ -17,7 +17,8 @@ function rig() {
   bone.name = 'b';
   root.add(bone);
   const mixer = new THREE.AnimationMixer(root);
-  const clip = (name: string, duration = 1) => new THREE.AnimationClip(name, duration, [new THREE.QuaternionKeyframeTrack('b.quaternion', [0, duration], [0, 0, 0, 1, 0, 0, 0, 1])]);
+  const clip = (name: string, duration = 1) =>
+    new THREE.AnimationClip(name, duration, [new THREE.QuaternionKeyframeTrack('b.quaternion', [0, duration], [0, 0, 0, 1, 0, 0, 0, 1])]);
   const idleClip = clip('idle');
   const idle = mixer.clipAction(idleClip, root);
   idle.play();
@@ -40,7 +41,7 @@ function run(mixer: THREE.AnimationMixer, seconds: number, f: () => void = () =>
 }
 
 describe('stepAction', () => {
-  test('an attack plays once, hands back at duration − fade, fades idle out and back in, and plays again when asked again', () => {
+  test('an attack plays once, hands back at duration − fade, fades idle out, and plays again when asked again', () => {
     const { root, mixer, clip, idle } = rig();
     const s = loaded({ attack: clip('attack', 1) });
     const src: Acting = { action: 'attack' };
@@ -84,6 +85,21 @@ describe('stepAction', () => {
     src.action = null;
     expect(stepAction(s, src, mixer, root, null, FADE)).toBe('ended');
     expect(stepAction(s, src, mixer, root, null, FADE)).toBe('none');
+    run(mixer, FADE + DT);
+    expect(a.getEffectiveWeight()).toBeCloseTo(0, 5); // stood up: the death pose fades out, not half lying
+  });
+
+  test('a death still waiting for its clip ignores other moves too', () => {
+    const { root, mixer, clip, idle } = rig();
+    const s = newActionState(); // death not loaded yet
+    const src: Acting = { action: 'death' };
+    run(mixer, 0.3, () => stepAction(s, src, mixer, root, idle, FADE));
+    src.action = 'hit'; // a second bullet before the death shows
+    stepAction(s, src, mixer, root, idle, FADE);
+    expect(src.action as string | null | undefined).toBe('death');
+    setMoveClips(s, { death: clip('death'), hit: clip('hit') }, ACTIONS);
+    expect(stepAction(s, src, mixer, root, idle, FADE)).toBe('start');
+    expect(s.action!.getClip().name).toBe('move:death');
   });
 
   test('death ignores other moves (a hit on the dead stays dead)', () => {
@@ -155,11 +171,47 @@ describe('stepAction', () => {
     stepAction(s, src, mixer, root, idle, FADE);
     run(mixer, 0.2);
     src.action = 'cast'; // not loaded
+    const askedAt = mixer.time;
     expect(stepAction(s, src, mixer, root, null, FADE)).toBe('playing');
-    const seen: string[] = [];
-    run(mixer, MOVE_WAIT + 0.1, () => seen.push(stepAction(s, src, mixer, root, null, FADE)));
-    expect(seen).toContain('ended'); // the punch still handed back
-    expect(src.action).toBeNull(); // and the cast that never loaded was dropped after MOVE_WAIT
+    let castOnEnd: unknown = 'not ended';
+    let droppedAt = -1;
+    run(mixer, MOVE_WAIT + 0.1, () => {
+      const step = stepAction(s, src, mixer, root, null, FADE);
+      if (step === 'ended') castOnEnd = src.action;
+      if (droppedAt < 0 && src.action === null) droppedAt = mixer.time - askedAt;
+    });
+    expect(castOnEnd).toBe('cast'); // the punch handed back without clearing the cast still waiting
+    expect(Math.abs(droppedAt - MOVE_WAIT)).toBeLessThanOrEqual(DT + 1e-6); // dropped MOVE_WAIT after it was asked for
+  });
+
+  test('a cast still waiting when the punch ends starts as soon as its clip arrives', () => {
+    const { root, mixer, clip, idle } = rig();
+    const s = newActionState();
+    setMoveClips(s, { punch: clip('punch') }, ['punch']);
+    const src: Acting = { action: 'punch' };
+    stepAction(s, src, mixer, root, idle, FADE);
+    run(mixer, 0.2);
+    src.action = 'cast';
+    let ended = false;
+    run(mixer, 1, () => {
+      if (!ended) ended = stepAction(s, src, mixer, root, null, FADE) === 'ended';
+    });
+    expect(ended).toBe(true);
+    setMoveClips(s, { punch: clip('punch'), cast: clip('cast') }, ['punch', 'cast']);
+    expect(stepAction(s, src, mixer, root, null, FADE)).toBe('start');
+    expect(s.action!.getClip().name).toBe('move:cast');
+  });
+
+  test('asking for the same move again after giving up on it waits afresh', () => {
+    const { root, mixer, idle } = rig();
+    const s = newActionState(); // kick not loaded
+    const src: Acting = { action: 'kick' };
+    run(mixer, 1, () => stepAction(s, src, mixer, root, idle, FADE));
+    src.action = null; // the game gave up
+    run(mixer, MOVE_WAIT + 3, () => stepAction(s, src, mixer, root, idle, FADE));
+    src.action = 'kick'; // asked again much later: a fresh MOVE_WAIT, not the old one
+    run(mixer, MOVE_WAIT - 0.2, () => stepAction(s, src, mixer, root, idle, FADE));
+    expect(src.action as string | null | undefined).toBe('kick');
   });
 
   test('two names on one clip (punch → punch2) and a move on the looping clip play at full weight', () => {
@@ -221,13 +273,37 @@ describe('stepAction: slow loading, re-mounts, short clips', () => {
     setMoveClips(second, { attack: clip('attack', 1) }, ACTIONS);
     expect(stepAction(second, src, m2, root, null, FADE)).toBe('start');
     expect(second.action!.time).toBeCloseTo(0.4, 1);
+    m2.update(0); // weights apply on update
+    expect(second.action!.getEffectiveWeight()).toBeCloseTo(1, 5); // no fade-in through the bind pose
 
+    // a real death on the second model, then a third mount: down at once, at full weight
     src.action = 'death';
+    second.clips = { ...second.clips, ...loaded({ death: clip('death', 2) }).clips };
+    second.settled = new Set(ACTIONS);
+    stepAction(second, src, m2, root, null, FADE);
+    run(m2, 0.3, () => stepAction(second, src, m2, root, null, FADE));
+    expect(src.resume?.name).toBe('death');
     const m3 = new THREE.AnimationMixer(root);
     const third = loaded({ death: clip('death', 2) });
-    src.resume = { name: 'death', time: 0.1 };
     stepAction(third, src, m3, root, null, FADE);
     expect(third.action!.time).toBe(2); // on the ground at once, no second fall
+    m3.update(0);
+    expect(third.action!.getEffectiveWeight()).toBeCloseTo(1, 5);
+  });
+
+  test('a carried-over time is kept inside the new clip: longer → its end, negative → 0, not a number → from the start', () => {
+    const { root, clip } = rig();
+    for (const [time, want] of [
+      [5, 1],
+      [-2, 0],
+      [Number.NaN, 0],
+    ] as const) {
+      const m = new THREE.AnimationMixer(root);
+      const s = loaded({ attack: clip('attack', 1) });
+      const src: Acting = { action: 'attack', resume: { name: 'attack', time } };
+      stepAction(s, src, m, root, null, FADE);
+      expect(s.action!.time).toBe(want);
+    }
   });
 
   test('the wait for a clip starts over when the request changes', () => {
@@ -269,7 +345,14 @@ describe('pinHipsTravel', () => {
     arm.add(hips);
     return { root, hips };
   }
-  const hipsClip = (keys: number[][]) => new THREE.AnimationClip('m', 1, [new THREE.VectorKeyframeTrack('mixamorigHips.position', keys.map((_, i) => i / (keys.length - 1)), keys.flat())]);
+  const hipsClip = (keys: number[][]) =>
+    new THREE.AnimationClip('m', 1, [
+      new THREE.VectorKeyframeTrack(
+        'mixamorigHips.position',
+        keys.map((_, i) => i / (keys.length - 1)),
+        keys.flat(),
+      ),
+    ]);
   const world = (root: THREE.Object3D, hips: THREE.Object3D, v: number[]) => {
     hips.position.fromArray(v);
     root.updateMatrixWorld(true);
@@ -284,12 +367,29 @@ describe('pinHipsTravel', () => {
       [0, 31, -49],
       [0, 62, -14],
     ]);
+    const heights = [0, 0.35, 0.7]; // how far each key has fallen (m), before pinning
     expect(pinHipsTravel(clip, root)).toBe(true);
     const v = clip.tracks[0].values;
     const start = world(root, hips, [v[0], v[1], v[2]]);
-    const end = world(root, hips, [v[6], v[7], v[8]]);
-    expect(Math.hypot(end.x - start.x, end.z - start.z)).toBeLessThan(1e-6); // no horizontal travel
-    expect(start.y - end.y).toBeCloseTo(0.7, 5); // still falls 0.7 m
+    for (let i = 0; i < 3; i++) {
+      const p = world(root, hips, [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]]);
+      expect(Math.hypot(p.x - start.x, p.z - start.z)).toBeLessThan(1e-6); // every key over the spot, the middle one too
+      expect(start.y - p.y).toBeCloseTo(heights[i], 5); // and falls as before
+    }
+  });
+
+  test('a rig without hips or a clip without a hips position track is left alone', () => {
+    const noHips = new THREE.Group();
+    noHips.add(new THREE.Object3D());
+    const travel = () =>
+      hipsClip([
+        [0, 0, -84],
+        [0, 62, -14],
+      ]);
+    expect(pinHipsTravel(travel(), noHips)).toBe(false);
+    const { root } = libraryRig();
+    const rotations = new THREE.AnimationClip('r', 1, [new THREE.QuaternionKeyframeTrack('mixamorigHips.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]);
+    expect(pinHipsTravel(rotations, root)).toBe(false);
   });
 
   test('swaying in place is left alone', () => {
@@ -329,14 +429,78 @@ describe('pickMoveClip', () => {
     expect(pickMoveClip(['Attacking'], 'attack')).toBe('Attacking');
     expect(pickMoveClip(['Walking_Attack'], 'attack')).toBeUndefined(); // a walking clip is a loop
     expect(pickMoveClip(['Attacker_Idle', 'Hitch'], 'hit')).toBeUndefined(); // 'hitch' is not 'hit'
+    expect(pickMoveClip(['Hitting'], 'hit')).toBe('Hitting'); // last letter doubled before -ing
+    expect(pickMoveClip(['Running_Punch'], 'punch')).toBeUndefined(); // a running clip is a loop
   });
 });
 
 describe('assets.json', () => {
-  test('every move and the gun / sprint / swim clips the code reads have an anims/ entry with a URL', () => {
+  const CDN = 'https://agent8-games.verse8.io/assets/3d/animations/mixamorig/';
+  /** The library's 24 mixamorig clips (agent8-library assets/3d/animations/mixamorig). */
+  const LIBRARY = [
+    'cast',
+    'dance-locking',
+    'dance-wave',
+    'death-backward',
+    'death-foward',
+    'hit-to-body',
+    'idle-00',
+    'idle-01',
+    'jump',
+    'kick-00',
+    'kick-01',
+    'kick-02',
+    'melee-attack',
+    'pistol-idle',
+    'pistol-run',
+    'punch-00',
+    'punch-01',
+    'rifle-idle',
+    'rifle-run',
+    'rifle-walk',
+    'run-fast',
+    'run-medium',
+    'swim',
+    'walk',
+  ];
+  /** Which library file each key the code reads plays. */
+  const FILE: Record<string, string> = {
+    idle: 'idle-00',
+    walk: 'walk',
+    run: 'run-medium',
+    sprint: 'run-fast',
+    jump: 'jump',
+    swim: 'swim',
+    'rifle-idle': 'rifle-idle',
+    'rifle-walk': 'rifle-walk',
+    'rifle-run': 'rifle-run',
+    'pistol-idle': 'pistol-idle',
+    'pistol-run': 'pistol-run',
+    attack: 'melee-attack',
+    punch: 'punch-00',
+    punch2: 'punch-01',
+    kick: 'kick-00',
+    kick2: 'kick-01',
+    kick3: 'kick-02',
+    cast: 'cast',
+    hit: 'hit-to-body',
+    dance: 'dance-wave',
+    death: 'death-backward',
+  };
+
+  test('every move and every clip the code reads points at its library file on the CDN', () => {
     const anims = assets.animations as Record<string, { url?: string } | undefined>;
-    for (const n of [...ACTIONS, 'idle', 'walk', 'run', 'sprint', 'jump', 'swim', 'rifle-idle', 'rifle-walk', 'rifle-run', 'pistol-idle', 'pistol-run']) {
-      expect(anims[`anims/${n}`]?.url, `anims/${n}`).toMatch(/^https:\/\/.+\.glb$/);
+    for (const n of ACTIONS) expect(FILE[n], `ACTIONS has ${n}`).toBeDefined();
+    for (const [key, file] of Object.entries(FILE)) {
+      expect(LIBRARY).toContain(file);
+      expect(anims[`anims/${key}`]?.url, `anims/${key}`).toBe(`${CDN}${file}.glb`);
+    }
+  });
+
+  test('every anims/ entry is a library clip on the same CDN path as the first four', () => {
+    for (const [key, a] of Object.entries(assets.animations as Record<string, { url: string }>)) {
+      expect(a.url.startsWith(CDN), key).toBe(true);
+      expect(LIBRARY, key).toContain(a.url.slice(CDN.length).replace(/\.glb$/, ''));
     }
   });
 });

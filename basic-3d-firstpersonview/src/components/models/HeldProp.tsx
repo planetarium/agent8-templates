@@ -6,8 +6,8 @@ import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { latestAssetMeta, loadAssetMeta, useStoredAssetMeta, type AssetMeta } from '../../game/assetMeta';
-import { gripFromMeta, gripMatrix, isLength, kindOf, resolveGrip, sceneVertices, type GripKind, type GripOverride } from '../../game/grip';
-import { followAim, gunClipSet, holdInHand, yawOf, type Aim, type Muzzle, type Side } from '../../game/hold';
+import { gripFromMeta, gripMatrix, kindOf, resolveGrip, sceneVertices, type GripKind, type GripOverride } from '../../game/grip';
+import { followAim, holdGunClips, holdInHand, yawOf, type Aim, type Muzzle, type Side } from '../../game/hold';
 
 export type { Aim, Muzzle } from '../../game/hold';
 export { useAssetMetaWhenRead } from '../../game/assetMeta';
@@ -54,24 +54,13 @@ export function holdKind(hold: Hold, meta: AssetMeta | null): GripKind {
 }
 
 /**
- * Whether this hold plays the rifle clips: a gun, unless `rifleClips: false`. `meta` = the
- * weapon's info file (`useAssetMetaWhenRead(hold?.url)`; null until it arrives).
- */
-export function usesRifleClips(hold: Hold | undefined, meta: AssetMeta | null) {
-  if (!hold || hold.rifleClips === false) return false;
-  return holdKind(hold, meta) === 'gun';
-}
-
-/**
- * The gun clip set a hold plays (game/hold.ts `gunClipSet`): 'pistol' for a short gun (`lengthM`
- * ≤ PISTOL_MAX_M from `override`, else the info file; with neither, a pistol / revolver / handgun
- * file name), 'rifle' for any other gun, null when not holding a gun (or `rifleClips: false`).
+ * The gun clip set a hold plays (game/hold.ts `holdGunClips` / `gunClipSet`): 'pistol' for a short
+ * gun (`lengthM` ≤ PISTOL_MAX_M from a valid `override`, else the info file; with neither, a
+ * pistol / revolver / handgun file name), 'rifle' for any other gun, null when not holding a gun
+ * (or `rifleClips: false`). `meta` = the weapon's info file (null until it arrives).
  */
 export function gunClips(hold: Hold | undefined, meta: AssetMeta | null): 'rifle' | 'pistol' | null {
-  if (!hold) return null;
-  // an override length counts only if it is a real length (the same check the grip uses)
-  const own = hold.override?.lengthM;
-  return gunClipSet(holdKind(hold, meta), isLength(own) ? own : gripFromMeta(meta)?.lengthM, hold.url, hold.rifleClips !== false);
+  return hold ? holdGunClips(hold, holdKind(hold, meta), gripFromMeta(meta)?.lengthM) : null;
 }
 
 const _q = new THREE.Quaternion();

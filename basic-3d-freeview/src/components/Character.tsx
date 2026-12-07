@@ -27,10 +27,14 @@ const RIFLE_URLS: typeof CLIP_URLS = {
   walk: assets.animations['anims/rifle-walk'].url,
   run: assets.animations['anims/rifle-run'].url,
 };
-/** Holding a short gun: pistol idle / run (the library has no pistol walk: the plain walk). */
+/**
+ * Holding a short gun: pistol idle / run. The library has no pistol walk, so walk is the rifle
+ * walk — both hands stay on the gun (the plain walk would swing the gun hand).
+ */
 const PISTOL_URLS: typeof CLIP_URLS = {
   ...CLIP_URLS,
   idle: assets.animations['anims/pistol-idle'].url,
+  walk: assets.animations['anims/rifle-walk'].url,
   run: assets.animations['anims/pistol-run'].url,
 };
 const GUN_URLS = { rifle: RIFLE_URLS, pistol: PISTOL_URLS };
@@ -93,7 +97,8 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   }, [gltf, sources, aiming]);
 
   const group = useRef<THREE.Group>(null);
-  const acting = useRef(false);  const paused = useCallback(() => acting.current, []);
+  const acting = useRef(false);
+  const paused = useCallback(() => acting.current, []);
   // aiming a gun without a split body: the whole drawn body turns to the aim (not during a move)
   useBodyFollowsAim(group, split ? undefined : hold, meta, paused);
   const { actions, mixer } = useAnimations(clips, group);
@@ -105,10 +110,7 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
   const moves = useRef(newActionState(NO_URL));
   const [wanted, setWanted] = useState<ReadonlySet<ActionName>>(() => new Set(EARLY_MOVES));
   const moveUrls = useMemo(() => Object.fromEntries([...wanted].flatMap((n) => (ACTION_URLS[n] ? [[n, ACTION_URLS[n]!]] : []))), [wanted]);
-  const onMoves = useCallback(
-    (c: ClipMap, settled: ReadonlySet<string>) => setMoveClips(moves.current, c, [...settled, ...NO_URL] as ActionName[]),
-    [],
-  );  // sprint / swim loops, loaded the first time their state is asked for
+  const onMoves = useCallback((c: ClipMap, settled: ReadonlySet<string>) => setMoveClips(moves.current, c, [...settled, ...NO_URL] as ActionName[]), []); // sprint / swim loops, loaded the first time their state is asked for
   const late = useRef<ClipMap>({});
   const [loops, setLoops] = useState(false);
   const onLoops = useCallback((c: ClipMap) => void (late.current = c), []);
@@ -197,8 +199,8 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
     }
     settle.current = Math.max(0, settle.current - delta);
     const moving = anim.state === 'walk' || anim.state === 'run' || anim.state === 'sprint';
-    // the upper body holds the gun pose of the clip the legs play; the pistol set has no walk of
-    // its own (plain walk swings the arms), so a walking pistol keeps the pistol idle arms
+    // the upper body holds the gun pose of the clip the legs play; a walking pistol keeps the
+    // pistol idle arms (its walk is the rifle walk, whose arms hold a long gun)
     const legsClip = current.current ?? 'idle';
     const up = `${!moving || (gun === 'pistol' && legsClip === 'walk') ? 'idle' : legsClip}:up`;
     if (up !== upper.current) {
@@ -244,7 +246,7 @@ export function Character({ hold }: { hold?: Hold } = {}) {
   return (
     <Suspense fallback={<Capsule />}>
       {/* other clips = a fresh mixer, so the playing-clip ref starts over. Only the clip set
-          re-mounts: rifle, pistol or plain, split (rifle + aim + right hand) or whole — an `aim`
+          re-mounts: rifle, pistol or plain, split (gun + aim + right hand) or whole — an `aim`
           on a sword, or a left-hand gun's, changes nothing here */}
       <Model key={`${gun ?? 'plain'}|${splitsBody(gun !== null, hold) ? 'split' : 'whole'}`} hold={hold} meta={meta} />
     </Suspense>

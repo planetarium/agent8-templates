@@ -16,7 +16,7 @@
 // It never takes the game down: missing finger bones → the hand bone alone; no hand bone → in
 // front of the body; any other error → the weapon is hidden and the game goes on.
 import * as THREE from 'three';
-import type { GripKind } from './grip';
+import { isLength, type GripKind } from './grip';
 
 export type Side = 'Right' | 'Left';
 /** How much of the hand the rig has: all knuckles, some, the hand bone only, or none (body). */
@@ -205,6 +205,21 @@ export function gunClipSet(kind: GripKind, lengthM: number | undefined, url: str
   if (!clips || kind !== 'gun') return null;
   const short = lengthM !== undefined && Number.isFinite(lengthM) && lengthM > 0 ? lengthM <= PISTOL_MAX_M : SHORT_GUN.test(fileName(url));
   return short ? 'pistol' : 'rifle';
+}
+
+/**
+ * The gun clip set for a hold: null without a hold or with `rifleClips: false`; else `gunClipSet`
+ * with the override's `lengthM` when it is a real length (isLength, as the grip uses), else the
+ * info file's. `kind` = the hold's resolved kind, `metaLengthM` = the info file grip's length.
+ */
+export function holdGunClips(
+  hold: { url: string; rifleClips?: boolean; override?: { lengthM?: unknown } } | undefined,
+  kind: GripKind,
+  metaLengthM: number | undefined,
+): 'rifle' | 'pistol' | null {
+  if (!hold) return null;
+  const own: unknown = hold.override?.lengthM;
+  return gunClipSet(kind, isLength(own) ? own : metaLengthM, hold.url, hold.rifleClips !== false);
 }
 
 /** The file name of a URL (decoded, no query / folder): a folder called "pistols/" says nothing about the file. */

@@ -20,8 +20,8 @@ const SHARED = ['idle', 'walk', 'run'] as const;
 const SHARED_URLS = SHARED.map((n) => assets.animations[`anims/${n}`].url);
 const GUN_URLS = {
   rifle: SHARED.map((n) => assets.animations[`anims/rifle-${n}`].url),
-  // no pistol walk in the library: the plain walk
-  pistol: [assets.animations['anims/pistol-idle'].url, SHARED_URLS[1], assets.animations['anims/pistol-run'].url],
+  // no pistol walk in the library: the rifle walk keeps both hands on the gun
+  pistol: [assets.animations['anims/pistol-idle'].url, assets.animations['anims/rifle-walk'].url, assets.animations['anims/pistol-run'].url],
 };
 const FADE = 0.15;
 const STATES: AnimState[] = ['idle', 'walk', 'run', 'sprint', 'jump', 'fall', 'swim'];
@@ -62,8 +62,9 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
       });
     }
     // Moves (source.action): the model's own clip named for it, else — on a mixamorig rig — the
-    // template's clip (src/assets.json `anims/<move>`), loaded after the model shows.
-    // A model with neither gets no such move: asking for it is dropped at once (game/actions.ts).
+    // template's clip (src/assets.json `anims/<move>`): attack / hit / death load after the model
+    // shows, the rest the first time they are asked for (a request is dropped if its clip takes
+    // longer than MOVE_WAIT). A model with neither gets no such move: asking for it is dropped at once.
     const ownMoves: ClipMap = {};
     const own = gltf.animations.map((a) => a.name);
     for (const n of ACTIONS) {
@@ -153,7 +154,8 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
     <group ref={group} scale={unit} position-y={lift}>
       <primitive object={scene} />
       {hold && <HeldProp rig={scene} {...hold} paused={paused} />}
-      <LazyClips rig={gltf.scene} urls={borrowUrls} pinTravel onLoad={onMoves} />
+      {/* no source, no moves can be asked for: load nothing */}
+      {source && <LazyClips rig={gltf.scene} urls={borrowUrls} pinTravel onLoad={onMoves} />}
     </group>
   );
 }

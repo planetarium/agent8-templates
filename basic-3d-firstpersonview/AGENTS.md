@@ -22,8 +22,9 @@ Read this, then `PROJECT/Structure.md`, before changing code.
   pitch does not tilt movement). `Player` steps before `CameraRig`
   (`useFrame` priority −2 vs −1) so the eyes never lag a frame.
 - The local player is not drawn. To show a held item or arms, add a group
-  under the camera in `CameraRig.tsx`. `Character.tsx` (the verse8 base
-  character) stays available for NPCs or other players.
+  under the camera in `CameraRig.tsx`. `Character.tsx` follows the one
+  global `anim` (one body only); draw NPCs and other players with
+  `<AnimatedModel>` and give each its own `source` (`source.action` for moves).
 - Jump feel is tuned in `PLAYER` (`config.ts`): coyote time 0.12 s, input
   buffer 0.1 s from the press, both consumed by a jump. Grounded comes from
   collision only. Step-up height is `PLAYER.stepHeight` (0.35 m), steepest
@@ -46,7 +47,7 @@ Read this, then `PROJECT/Structure.md`, before changing code.
   their physics. Leave the player controller (`src/game/player.ts`) as it is.
 - Register asset URLs in `src/assets.json`; load models with drei `useGLTF`
   inside `<Suspense>`.
-- Combat (enemies / NPCs): set `source.action` of an `<AnimatedModel>` to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null.
+- Combat (enemies / NPCs): set `source.action` of an `<AnimatedModel>` to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null. A move with no clip (load failed, or the model has none) is dropped, so keep your own dead flag.
 
 ## Commands
 

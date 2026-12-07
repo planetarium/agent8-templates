@@ -44,7 +44,7 @@ Read this, then `PROJECT/Structure.md`, before changing code.
   their physics. Leave the player controller (`src/game/player.ts`) as it is.
 - Register asset URLs in `src/assets.json`; load models with drei `useGLTF`
   inside `<Suspense>`.
-- Combat: set `anim.action` (player) / `source.action` (`<AnimatedModel>`) to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null.
+- Combat: set `anim.action` (player) / `source.action` (`<AnimatedModel>`) to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null. The player can't move or jump while a move plays (`anim.playing`); a move with no clip (load failed, or the model has none) is dropped, so keep your own dead flag.
 
 ## Commands
 

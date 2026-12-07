@@ -63,7 +63,17 @@ function Loader(props: { rig: THREE.Object3D; name: string; url: string; pin: bo
  * the drawn clone, which is mid-animation). `pinTravel`: clips that walk the body away keep the
  * hips over their rest spot (moves). A clip that fails to load is just missing; the game goes on.
  */
-export function LazyClips({ rig, urls, pinTravel = false, onLoad }: { rig: THREE.Object3D; urls: Record<string, string>; pinTravel?: boolean; onLoad: (clips: ClipMap, settled: ReadonlySet<string>) => void }) {
+export function LazyClips({
+  rig,
+  urls,
+  pinTravel = false,
+  onLoad,
+}: {
+  rig: THREE.Object3D;
+  urls: Record<string, string>;
+  pinTravel?: boolean;
+  onLoad: (clips: ClipMap, settled: ReadonlySet<string>) => void;
+}) {
   const got = useRef<{ clips: ClipMap; settled: Set<string> }>({ clips: {}, settled: new Set() });
   const report = useRef(onLoad);
   report.current = onLoad;
