@@ -41,7 +41,7 @@ Read this, then `PROJECT/Structure.md`, before changing code.
   their physics.
 - Register asset URLs in `src/assets.json`; load models with drei `useGLTF`
   inside `<Suspense>`.
-- Combat (characters / enemies): set `source.action` of an `<AnimatedModel>` to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null. A move with no clip (load failed, or the model has none) is dropped, so keep your own dead flag.
+- Combat (characters / enemies): set `source.action` of an `<AnimatedModel>` to an `ActionName` from `src/game/anim.ts` (attack, punch, kick, cast, hit, death …) — it plays once and goes back to null; 'death' stays down until you set null (give the next move from the next frame on). A move with no clip (load failed, or the model has none) is dropped, so keep your own dead flag.
 
 ## Commands
 

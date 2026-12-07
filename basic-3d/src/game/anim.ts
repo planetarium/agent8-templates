@@ -47,7 +47,9 @@ export const ACTIONS: readonly ActionName[] = ['attack', 'punch', 'punch2', 'kic
 /**
  * Set `action` to play a move: the model plays it once and sets it back to null when the clip
  * ends. `death` stays down until the game sets null — other names are ignored meanwhile, so keep
- * the game's own "dead" flag anyway. Setting the same name again while it plays does nothing; a
+ * the game's own "dead" flag anyway. To revive, set null and give the next move from the next
+ * frame on: the model reads `action` once per frame, so null and a hit set in the same frame are
+ * just the hit, and the hit is ignored. Setting the same name again while it plays does nothing; a
  * different name cuts over to it. A move the model has no clip for (load failed, or none to
  * borrow) is dropped — set back to the move still playing, or null — at once; one still loading
  * is dropped after MOVE_WAIT (death waits). A death asked for but still loading also ignores

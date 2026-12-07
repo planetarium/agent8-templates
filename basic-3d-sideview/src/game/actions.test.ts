@@ -149,7 +149,7 @@ describe('stepAction', () => {
     const src: Acting = { action: 'hit' };
     expect(stepAction(s, src, mixer, root, idle, FADE)).toBe('none');
     expect(src.action).toBe('hit');
-    expect(src.playing).toBeNull(); // nothing on screen: the player is not held still
+    expect(src.playing ?? null).toBeNull(); // nothing on screen: the player is not held still (never written: undefined)
     run(mixer, 0.3, () => stepAction(s, src, mixer, root, idle, FADE));
     setMoveClips(s, { hit: clip('hit') }, ['hit']);
     expect(stepAction(s, src, mixer, root, idle, FADE)).toBe('start');
@@ -358,6 +358,65 @@ describe('stepAction: slow loading, re-mounts, short clips', () => {
     expect(endedAt).toBeGreaterThan(0.1 - DT - 1e-6); // not on the first frame
     expect(endedAt).toBeLessThan(0.1 + DT + 1e-6);
   });
+
+  test('a death carried on the game object holds on a fresh state: a hit before the first frame stays dead', () => {
+    const { root, clip } = rig();
+    const src: Acting = { action: 'hit', resume: { name: 'death', time: 2 } };
+    const m = new THREE.AnimationMixer(root);
+    const s = newActionState(); // the re-mounted model, clips not in yet
+    stepAction(s, src, m, root, null, FADE);
+    expect(src.action as string | null | undefined).toBe('death');
+    setMoveClips(s, { death: clip('death', 2), hit: clip('hit') }, ACTIONS);
+    stepAction(s, src, m, root, null, FADE);
+    expect(s.action!.getClip().name).toBe('move:death');
+    expect(s.action!.time).toBe(2); // still on the ground
+  });
+
+  test('the game object is written only when a value changes (frozen with no move; a lying body writes nothing)', () => {
+    const { root, mixer, clip, idle } = rig();
+    const s = loaded({ death: clip('death', 1) });
+    const frozen = Object.freeze({ action: null }) as Acting;
+    expect(() => run(mixer, 0.2, () => stepAction(s, frozen, mixer, root, idle, FADE))).not.toThrow();
+
+    let writes = 0;
+    const src = new Proxy<Acting>(
+      { action: 'death' },
+      {
+        set(t, k, v) {
+          writes++;
+          return Reflect.set(t, k, v);
+        },
+      },
+    );
+    stepAction(s, src, mixer, root, idle, FADE);
+    run(mixer, 1.5, () => stepAction(s, src, mixer, root, null, FADE)); // down and clamped
+    const resume = src.resume!;
+    const time = resume.time;
+    writes = 0;
+    run(mixer, 0.5, () => stepAction(s, src, mixer, root, null, FADE));
+    expect(writes).toBe(0);
+    expect(src.resume).toBe(resume);
+    expect(resume.time).toBe(time);
+  });
+});
+
+describe('setMoveClips', () => {
+  test('a clip under its own move name shares the tracks; the same clip again keeps the same object', () => {
+    const { clip } = rig();
+    const hit = clip('hit-to-body');
+    const s = newActionState();
+    setMoveClips(s, { hit }, []);
+    const made = s.clips.hit!;
+    expect(made.name).toBe('move:hit');
+    expect(made).not.toBe(hit);
+    expect(made.tracks).toBe(hit.tracks); // no copy of the keyframes
+    setMoveClips(s, { hit, death: clip('death') }, ACTIONS); // more clips arrive
+    expect(s.clips.hit).toBe(made); // the mixer keeps its cached action
+    const other = clip('hit-2');
+    setMoveClips(s, { hit: other }, ACTIONS);
+    expect(s.clips.hit).not.toBe(made); // another clip: a new one
+    expect(s.clips.hit!.tracks).toBe(other.tracks);
+  });
 });
 
 describe('pinHipsTravel', () => {
@@ -470,50 +529,19 @@ describe('pickMoveClip', () => {
 });
 
 describe('assets.json', () => {
-  const CDN = 'https://agent8-games.verse8.io/assets/3d/animations/mixamorig/';
-  /** The library's 24 mixamorig clips (agent8-library assets/3d/animations/mixamorig). */
-  const LIBRARY = [
-    'cast',
-    'dance-locking',
-    'dance-wave',
-    'death-backward',
-    'death-foward',
-    'hit-to-body',
-    'idle-00',
-    'idle-01',
-    'jump',
-    'kick-00',
-    'kick-01',
-    'kick-02',
-    'melee-attack',
-    'pistol-idle',
-    'pistol-run',
-    'punch-00',
-    'punch-01',
-    'rifle-idle',
-    'rifle-run',
-    'rifle-walk',
-    'run-fast',
-    'run-medium',
-    'swim',
-    'walk',
-  ];
   /** The keys the code reads besides the moves (Character / AnimatedModel clip sets). */
   const READ = ['idle', 'walk', 'run', 'sprint', 'jump', 'swim', 'rifle-idle', 'rifle-walk', 'rifle-run', 'pistol-idle', 'pistol-run'];
 
-  // which clip a key plays is the game's choice (put another library URL on anims/<name>), so
-  // only that the key is there and points at a library clip is checked
-  test('every move and every clip the code reads has an anims/ entry pointing at a library clip', () => {
+  // which clip a key plays is the game's choice (any URL on anims/<name>), so only that the key
+  // is there is checked; the shipped URLs are checked against the library at the repo root
+  // (test/anims.test.mjs), which is not copied into games
+  test('every move and every clip the code reads has an anims/ entry with a URL', () => {
     const anims = assets.animations as Record<string, { url?: string } | undefined>;
     for (const key of [...ACTIONS, ...READ]) {
       const url = anims[`anims/${key}`]?.url;
-      expect(url, `anims/${key}`).toBeDefined();
-      expect(url!.startsWith(CDN), `anims/${key}`).toBe(true);
-      expect(LIBRARY, `anims/${key}`).toContain(url!.slice(CDN.length).replace(/\.glb$/, ''));
+      expect(typeof url === 'string' && url.length > 0, `anims/${key}`).toBe(true);
     }
   });
-
-  // (entries a game adds itself — other folders, its own models' clips — are not checked)
 });
 
 describe('clip sets per gun (MOVEMENT_KEYS / upperClip)', () => {

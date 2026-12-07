@@ -111,7 +111,7 @@ function Model({ url, height, source, hold, meta }: { url: string; height: numbe
   // gone mid-move: nothing is playing any more (a re-mount carries on from `source.resume`)
   useEffect(
     () => () => {
-      if (source) source.playing = null;
+      if (source?.playing) source.playing = null; // only when set: a frozen source is never written
     },
     [source],
   );

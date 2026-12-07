@@ -14,6 +14,8 @@ export const MOVE_WAIT = 1.5;
 export type ActionState = {
   /** Clips by move name, filled as they load. */
   clips: Partial<Record<ActionName, THREE.AnimationClip>>;
+  /** The clip each of those was made from (setMoveClips keeps a name whose clip did not change). */
+  from: Partial<Record<ActionName, THREE.AnimationClip>>;
   /** Moves whose clip is final: loaded, failed, or impossible (no URL, not a mixamorig rig). */
   settled: ReadonlySet<ActionName>;
   name: ActionName | null;
@@ -26,6 +28,7 @@ export type ActionState = {
 /** A fresh state; `settled`: moves already known to have no clip coming (no URL, can't borrow). */
 export const newActionState = (settled: Iterable<ActionName> = []): ActionState => ({
   clips: {},
+  from: {},
   settled: new Set(settled),
   name: null,
   action: null,
@@ -34,19 +37,22 @@ export const newActionState = (settled: Iterable<ActionName> = []): ActionState 
 });
 
 /**
- * Hands move clips to a state. Each name gets its own copy, so two names on one clip (a model whose
+ * Hands move clips to a state. Each name gets its own clip object (sharing the tracks), so two names on one clip (a model whose
  * one 'Punch' clip serves punch and punch2) or a move on the clip a movement state loops never
  * share a mixer action — fading one out would stop the other. `settled`: the moves whose clip is
  * final (a request for one of them without a clip is dropped at once).
  */
 export function setMoveClips(s: ActionState, clips: Partial<Record<ActionName, THREE.AnimationClip>>, settled: Iterable<ActionName>) {
   const out: ActionState['clips'] = {};
+  const from: ActionState['from'] = {};
   for (const [n, c] of Object.entries(clips) as [ActionName, THREE.AnimationClip][]) {
-    const copy = c.clone();
-    copy.name = `move:${n}`;
-    out[n] = copy;
+    // a name already made from this clip keeps its copy; a new one shares the clip's tracks (a
+    // separate clip object is all the mixer needs for its own action — no keyframe copies)
+    out[n] = s.from[n] === c && s.clips[n] ? s.clips[n] : new THREE.AnimationClip(`move:${n}`, c.duration, c.tracks);
+    from[n] = c;
   }
   s.clips = out;
+  s.from = from;
   s.settled = new Set(settled);
 }
 
@@ -163,13 +169,16 @@ export function stepAction(
   fade: number,
 ): ActionStep {
   const step = advance(s, src, mixer, root, base, fade);
-  src.playing = s.name;
+  // write the game's object only when a value changes: with no move it is never written (a frozen
+  // object — immer / Redux state — keeps working), and a lying body does not write every frame
+  if ((src.playing ?? null) !== s.name) src.playing = s.name;
   if (s.name && s.action) {
-    // one object per model, updated in place (a dead body would otherwise allocate every frame)
-    if (src.resume) {
+    const time = s.action.time;
+    if (!src.resume) src.resume = { name: s.name, time };
+    else if (src.resume.name !== s.name || src.resume.time !== time) {
       src.resume.name = s.name;
-      src.resume.time = s.action.time;
-    } else src.resume = { name: s.name, time: s.action.time };
+      src.resume.time = time;
+    }
   }
   // nothing on screen: keep the carry-over only while that move is still asked for (a re-mounted
   // model waiting for its clips)
@@ -180,7 +189,10 @@ export function stepAction(
 function advance(s: ActionState, src: Acting, mixer: THREE.AnimationMixer, root: THREE.Object3D, base: THREE.AnimationAction | null, fade: number): ActionStep {
   let want = src.action ?? null;
   // death only lets go for null — on screen, or still waiting for its clip
-  const held = s.name && HOLDS.has(s.name) ? s.name : s.waitFor && HOLDS.has(s.waitFor) ? s.waitFor : null;
+  // (the carry-over on the game's object counts too: a model mounted again mid-death — other gun
+  // clips — has a fresh state, and a hit before its first frame must not stand the body up)
+  const carried = src.resume && HOLDS.has(src.resume.name) ? src.resume.name : null;
+  const held = s.name && HOLDS.has(s.name) ? s.name : s.waitFor && HOLDS.has(s.waitFor) ? s.waitFor : carried;
   if (held && want !== null && want !== held) want = src.action = held;
   if (want && want !== s.name && !s.clips[want]) {
     if (s.waitFor !== want) {

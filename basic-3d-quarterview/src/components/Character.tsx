@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useAnimations, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
@@ -107,7 +107,9 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
 
   // gone (or re-mounted with other clips) mid-move: don't leave the player held still — a re-mount
   // carries the move on from `anim.resume`, and the player code keeps holding still for a death
-  useEffect(
+  // (a layout effect: it runs as the old model goes, not after the next one has loaded — a swap to
+  // a gun clip set still downloading would otherwise keep the player held until it arrives)
+  useLayoutEffect(
     () => () => {
       anim.playing = null;
     },
@@ -174,8 +176,9 @@ function Model({ hold, meta }: { hold?: Hold; meta: AssetMeta | null }) {
     }
   });
   function aimFrame(g: THREE.Group, aim: NonNullable<Hold['aim']>, delta: number) {
-    if (acting.current || anim.state === 'swim') {
-      // a move or swimming plays the whole body: the upper-body clip steps aside until it ends
+    if (acting.current || current.current === 'swim') {
+      // a move or the swim clip plays the whole body: the upper-body clip steps aside until it
+      // ends (swim not loaded or failed: idle stands in, upper body and all)
       if (upper.current) actions[upper.current]?.fadeOut(FADE);
       upper.current = null;
       // the move's pose says nothing about the gun: aim again from scratch once it has faded out
